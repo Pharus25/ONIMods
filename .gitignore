@@ -1,0 +1,19 @@
+## Visual Studio ##
+.vs/
+[Bb]in/
+[Oo]bj/
+*.user
+*.userosscache
+*.sln.docstates
+
+## Unity & Game DLLs ##
+# 忽略所有 DLL，通常这些应该从本地路径引用而不是上传
+*.dll
+*.pdb
+
+# 但如果是第三方库且必须包含，可以使用 ! 排除，例如：
+# !PLib.dll
+
+## Others ##
+.DS_Store
+Thumbs.db
