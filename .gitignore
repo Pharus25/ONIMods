@@ -7,11 +7,11 @@
 *.sln.docstates
 
 ## Unity & Game DLLs ##
-# 忽略所有 DLL，通常这些应该从本地路径引用而不是上传
+# Ignore all DLLs, as they should be referenced from local paths
 *.dll
 *.pdb
 
-# 但如果是第三方库且必须包含，可以使用 ! 排除，例如：
+# Use ! to include specific third-party libraries if needed, e.g.:
 # !PLib.dll
 
 ## Others ##
