@@ -73,7 +73,7 @@ namespace WaterBoiler
             elementConverter2.outputElements = new ElementConverter.OutputElement[]
             {
                 new ElementConverter.OutputElement(0.93f, SimHashes.Steam, 373.15f, outputElementOffsety: 1f),
-                new ElementConverter.OutputElement(0.7f, SimHashes.Salt, 373.15f, outputElementOffsety: 0f)
+                new ElementConverter.OutputElement(0.07f, SimHashes.Salt, 373.15f, outputElementOffsety: 0f)
             };
 
             //Brine
@@ -104,6 +104,7 @@ namespace WaterBoiler
 
         public override void DoPostConfigureComplete(GameObject go)
         {
+            BuildingTemplates.DoPostConfigure(go);
             go.AddOrGet<TemperatureControl>();
         }
 
