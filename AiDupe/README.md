@@ -34,6 +34,18 @@
 
 玩的时候让 DeepSeek Harness 保持打开。dsh 里会出现“缺氧小人 名字”的会话，可以看到他的想法，也可以直接跟他聊天。
 
+### 从 GitHub 安装插件
+
+插件也可以直接从 GitHub 安装，用这条命令代替第 3 步的命令：
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "github:Pharus25/ONIMods#path:/AiDupe/dsh-plugin"
+```
+
+- 地址必须带 `#path:/AiDupe/dsh-plugin`。只填仓库地址也会显示安装成功，但插件不会启用。
+- 这样装的是下载好的副本，仓库更新后要重新运行命令才会更新。开发时请用第 3 步的本地路径，改完代码重启 dsh 就生效。
+- 这里只安装 dsh 插件，缺氧模组仍要按第 1 步编译安装。
+
 ## 设置
 
 可选。新建 `%USERPROFILE%\.ai-dupe\config.json`，重启 dsh 后生效：
