@@ -1,0 +1,19 @@
+{
+  "name": "dsh-oni-dupe",
+  "version": "0.1.0",
+  "description": "让 DeepSeek 成为《缺氧》里一个小人的大脑，需要配合 AiDupe 模组使用。",
+  "keywords": ["dsh-plugin", "oxygen-not-included"],
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./tools": "./tools.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "tools.js", "lib", "cordis.patch.yml"],
+  "scripts": { "test": "node --test" },
+  "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
+  "peerDependencies": { "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0-0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { Brain } from '../lib/brain.js'
+import { Bridge } from '../lib/bridge.js'
+import { Memory } from '../lib/memory.js'
+import { toolSpecs } from '../lib/tool-specs.js'
+
+const STATE = {
+  key: 'colony-1', intent: null, doing: '空闲',
+  self: { name: 'Ada', about: '好奇的人。', traits: ['怕黑：夜里压力更大'], stress: 35, calories: 60, stamina: 80, breath: 100, health: 100, bladder: null },
+  time: { cycle: 12, dayPercent: 40, night: false, schedule: '工作' },
+  place: { element: '氧气', breathable: true, massKg: 1.8, temperatureC: 24.5 },
+  people: [{ name: 'Max', where: '右3格', doing: '挖掘（砂岩）' }],
+  buildings: ['餐桌'],
+  options: [{ id: 7, what: '挖掘（砂岩）', where: '右4格' }],
+}
+
+/** 模拟游戏里的 AiDupe 模组。 */
+class FakeGame {
+  constructor(home) {
+    Object.assign(this, { home, token: 'secret', epoch: 'first', seq: 0, log: [], calls: [], waiters: [], dupe: true })
+  }
+
+  async start() {
+    this.server = http.createServer((req, res) => void this.#handle(req, res))
+    await new Promise(resolve => this.server.listen(0, '127.0.0.1', resolve))
+    const { port } = this.server.address()
+    fs.writeFileSync(path.join(this.home, 'connection.json'), JSON.stringify({ port, token: this.token }))
+  }
+
+  stop() {
+    this.server.closeAllConnections()
+    return new Promise(resolve => this.server.close(resolve))
+  }
+
+  publish(type, text, urgent = false) {
+    this.log.push({ seq: ++this.seq, type, text, urgent })
+    this.waiters.splice(0).forEach(wake => wake())
+  }
+
+  async #handle(req, res) {
+    const url = new URL(req.url, 'http://x')
+    const send = (status, body) => {
+      res.writeHead(status)
+      res.end(JSON.stringify(body))
+    }
+    if (req.headers['x-aidupe-token'] !== this.token) return send(401, { ok: false, code: 'unauthorized', message: '令牌不正确。' })
+    if (url.pathname === '/events') {
+      const after = Number(url.searchParams.get('after'))
+      if (this.seq <= after) await new Promise(resolve => this.waiters.push(resolve))
+      return send(200, { ok: true, epoch: this.epoch, seq: this.seq, events: this.log.filter(e => e.seq > after) })
+    }
+    if (!this.dupe) return send(409, { ok: false, code: 'no_dupe', message: '还没有选定 AI 小人。' })
+    if (url.pathname === '/state') return send(200, { ok: true, ...STATE })
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = JSON.parse(raw)
+    this.calls.push([url.pathname, body])
+    if (url.pathname === '/say') return send(200, { ok: true, said: body.text })
+    if (body.id !== 7) return send(409, { ok: false, code: 'task_unavailable', message: '这件事现在做不了了。' })
+    return send(200, { ok: true, chosen: '挖掘（砂岩）' })
+  }
+}
+
+/** 模拟 dsh 的会话服务，收到消息后由 think 扮演模型。 */
+class FakeSessions {
+  constructor() { Object.assign(this, { created: [], prompts: [], broken: new Set(), think: async () => {} }) }
+  async create(request) {
+    this.created.push(request)
+    return { sessionId: `s${this.created.length}` }
+  }
+  async rename() {}
+  async prompt(request) {
+    if (this.broken.has(request.sessionId)) throw Object.assign(new Error('gone'), { code: 'session/not-found' })
+    this.prompts.push({ session: request.sessionId, text: request.content[0].text })
+    this.brain.onStatus(request.sessionId, 'running')
+    void this.think().then(() => this.brain.onStatus(request.sessionId, 'idle'))
+    return { accepted: true }
+  }
+}
+
+let home, game, sessions, stop, logs
+beforeEach(async () => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'oni-dupe-'))
+  game = new FakeGame(home)
+  await game.start()
+  sessions = new FakeSessions()
+  stop = new AbortController()
+  logs = []
+})
+afterEach(async () => {
+  stop.abort()
+  await game.stop()
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+function launch(config = {}) {
+  const brain = new Brain({
+    bridge: new Bridge(home), sessions, home, log: m => logs.push(m),
+    config: { minIntervalSeconds: 0.05, urgentIntervalSeconds: 0.01, retrySeconds: 0.05, ...config },
+  })
+  sessions.brain = brain
+  void brain.run(stop.signal)
+  return brain
+}
+
+async function until(condition, what) {
+  for (let i = 0; i < 100; i++) {
+    if (condition()) return
+    await sleep(10)
+  }
+  assert.fail(`等不到：${what}；日志：${logs.join(' | ')}`)
+}
+
+const runTool = (brain, name, args) => toolSpecs(() => brain).find(t => t.name === name).execute(args, {})
+
+test('连上游戏后唤醒小人，说明他是谁和处境，动作传回游戏', async () => {
+  let brain
+  const results = []
+  sessions.think = async () => {
+    results.push(await runTool(brain, 'choose_task', { id: 7 }))
+    results.push(await runTool(brain, 'say', { text: '我去挖矿啦' }))
+  }
+  brain = launch()
+  await until(() => results.length === 2, '两个动作')
+
+  assert.equal(sessions.created[0].agentPreset, 'oni-dupe')
+  const { text } = sessions.prompts[0]
+  for (const part of ['你叫Ada', '怕黑', '压力 35%', 'Max，右3格', '编号 7：挖掘（砂岩），右4格']) assert.ok(text.includes(part), part)
+  assert.ok(!text.includes('尿意'), '没有的数值不显示')
+  assert.deepEqual(game.calls, [['/choose', { id: 7 }], ['/say', { text: '我去挖矿啦' }]])
+  assert.deepEqual(results, ['你决定去做：挖掘（砂岩）', '你说：“我去挖矿啦”'])
+})
+
+test('思考期间发生的事合并到下一次，并沿用同一个会话', async () => {
+  let release
+  sessions.think = () => new Promise(resolve => { release = resolve })
+  launch()
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('free', '甲')
+  game.publish('free', '乙')
+  await sleep(150)
+  assert.equal(sessions.prompts.length, 1, '思考没结束时不应再次唤醒')
+  sessions.think = async () => {}
+  release()
+  await until(() => sessions.prompts.length === 2, '第二次思考')
+  assert.match(sessions.prompts[1].text, /- 甲\n- 乙/)
+  assert.equal(sessions.created.length, 1)
+})
+
+test('普通事件遵守间隔，紧急事件提前', async () => {
+  launch({ minIntervalSeconds: 60, urgentIntervalSeconds: 0.05 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('free', '普通')
+  await sleep(200)
+  assert.equal(sessions.prompts.length, 1)
+  game.publish('breath', '喘不过气', true)
+  await until(() => sessions.prompts.length === 2, '紧急思考')
+})
+
+test('达到每日上限后不再调用模型', async () => {
+  launch({ dailyLimit: 1 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('free', '甲')
+  await until(() => logs.some(l => l.includes('上限')), '上限日志')
+  assert.equal(sessions.prompts.length, 1)
+})
+
+test('会话失效或思考次数用完时换新会话，记忆和目标保留', async () => {
+  const brain = launch({ sessionTurns: 2 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  assert.equal(await runTool(brain, 'remember', { text: 'Max 救过我', importance: 5 }), '记住了。')
+  await runTool(brain, 'set_goal', { goal: '造一间卧室' })
+  sessions.broken.add('s1')
+  game.publish('free', '甲')
+  await until(() => sessions.prompts.length === 2, '新会话')
+  assert.equal(sessions.prompts[1].session, 's2')
+  assert.match(sessions.prompts[1].text, /你叫Ada[\s\S]*第 12 天：Max 救过我[\s\S]*造一间卧室/)
+  game.publish('free', '乙')
+  await until(() => sessions.prompts.length === 3, '同一会话第二次')
+  game.publish('free', '丙')
+  await until(() => sessions.prompts.length === 4, '轮换会话')
+  assert.deepEqual(sessions.prompts.map(p => p.session), ['s1', 's2', 's2', 's3'])
+  assert.equal(new Memory(home, 'colony-1').goal, '造一间卧室')
+})
+
+test('还没选小人时不调用模型，选好后立刻醒来', async () => {
+  game.dupe = false
+  launch({ minIntervalSeconds: 60 })
+  await sleep(150)
+  assert.equal(sessions.prompts.length, 0)
+  game.dupe = true
+  game.publish('awake', '你睁开了眼睛')
+  await until(() => sessions.prompts.length === 1, '醒来')
+})
+
+test('游戏重启后换了端口、令牌和序号，也能重新连上', async () => {
+  game.publish('free', '旧')
+  game.publish('free', '旧')
+  launch()
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  assert.ok(!sessions.prompts[0].text.includes('旧'), '连接前的旧事件应忽略')
+  await game.stop()
+  game = new FakeGame(home)
+  Object.assign(game, { token: 'changed', epoch: 'second' })
+  await game.start()
+  game.publish('free', '热身')
+  await until(() => sessions.prompts.length === 2, '重新连接')
+  game.publish('free', '新的事')
+  await until(() => sessions.prompts.some(p => p.text.includes('新的事')), '新事件')
+})
+
+test('做不到的事告诉小人原因，而不是报错', async () => {
+  const brain = launch()
+  assert.equal(await runTool(brain, 'choose_task', { id: 99 }), '没有成功：这件事现在做不了了。')
+  await game.stop()
+  assert.match(await runTool(brain, 'look_around', {}), /感觉不到自己的身体/)
+  assert.match(await runTool(null, 'say', { text: '喂' }), /什么也做不了/)
+  await game.start()
+})

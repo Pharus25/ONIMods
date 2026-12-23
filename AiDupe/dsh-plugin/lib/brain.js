@@ -1,0 +1,204 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { BridgeError } from './bridge.js'
+import { Memory, readJson, writeJson } from './memory.js'
+import { wakePrompt } from './prompt.js'
+
+const DEFAULTS = {
+  minIntervalSeconds: 30, // 两次思考至少间隔多久
+  urgentIntervalSeconds: 5, // 窒息、受伤等紧急情况的间隔
+  dailyLimit: 300, // 每天最多思考几次，控制费用
+  sessionTurns: 40, // 一个会话思考多少次后换新会话，避免上下文越来越长
+  thinkTimeoutSeconds: 180,
+  retrySeconds: 5, // 游戏没开时多久重试一次
+}
+const MAX_PENDING = 20
+
+/** 本地日期，例如 2026-01-31。 */
+const today = () => new Date().toLocaleDateString('sv-SE')
+
+/** 只接受正数设置，写错时用默认值。 */
+function withDefaults(config) {
+  const result = { ...DEFAULTS }
+  for (const key of Object.keys(DEFAULTS)) {
+    if (typeof config?.[key] === 'number' && config[key] > 0) result[key] = config[key]
+  }
+  return result
+}
+
+/** 监听身体发生的事，在合适的时候唤醒小人的会话。 */
+export class Brain {
+  constructor({ bridge, sessions, home, config, log }) {
+    this.bridge = bridge
+    this.sessions = sessions
+    this.home = home
+    this.config = withDefaults(config)
+    this.log = log
+    this.pending = []
+    this.sessionId = null
+    this.waking = false // 正在准备或等待这次思考
+    this.running = false // dsh 报告会话正在运行，包括玩家直接跟他聊天
+    this.lastWake = -Infinity
+    this.timer = null
+    this.thinkTimer = null
+    this.memory = null
+    this.limitLogged = ''
+  }
+
+  memoryOf(key) {
+    if (this.memory?.key !== key) this.memory = new Memory(this.home, key)
+    return this.memory
+  }
+
+  /** 持续接收游戏事件，直到插件卸载。 */
+  async run(signal) {
+    this.signal = signal
+    let after = 0
+    let epoch = null
+    let online = false
+    while (!signal.aborted) {
+      try {
+        // 刚连上时用 -1，模组会立刻回答当前进度，不用等到下一件事发生。
+        const reply = await this.bridge.events(online ? after : -1, signal)
+        if (!online) this.log('已连接游戏')
+        online = true
+        if (reply.epoch !== epoch) {
+          // 刚连上，或游戏重启过：之前积压的事已经过时，从现在开始。
+          epoch = reply.epoch
+          after = reply.seq
+          this.receive([{ type: 'connected', text: '你回过神来，看了看四周。' }])
+          continue
+        }
+        const fresh = reply.events.filter(event => event.seq > after)
+        after = reply.seq
+        this.receive(fresh)
+      } catch (error) {
+        if (signal.aborted) break
+        if (online || !(error instanceof BridgeError)) this.log(`与游戏的连接断开：${error.message}`)
+        online = false
+        await sleep(this.config.retrySeconds * 1000, undefined, { signal }).catch(() => {})
+      }
+    }
+    clearTimeout(this.timer)
+    clearTimeout(this.thinkTimer)
+  }
+
+  receive(events) {
+    if (events.length === 0) return
+    this.pending.push(...events)
+    this.pending = this.pending.slice(-MAX_PENDING)
+    this.#schedule()
+  }
+
+  /** dsh 会话开始或结束运行。 */
+  onStatus(sessionId, status) {
+    if (sessionId !== this.sessionId) return
+    const wasRunning = this.running
+    this.running = status === 'running'
+    if (wasRunning && !this.running) this.#finishThinking()
+  }
+
+  #finishThinking() {
+    clearTimeout(this.thinkTimer)
+    this.waking = false
+    this.#schedule()
+  }
+
+  #schedule() {
+    clearTimeout(this.timer)
+    if (this.signal?.aborted || this.waking || this.running || this.pending.length === 0) return
+    const { minIntervalSeconds, urgentIntervalSeconds } = this.config
+    const urgent = this.pending.some(event => event.urgent)
+    const interval = (urgent ? Math.min(urgentIntervalSeconds, minIntervalSeconds) : minIntervalSeconds) * 1000
+    this.timer = setTimeout(() => { void this.#wake() }, Math.max(0, this.lastWake + interval - Date.now()))
+  }
+
+  async #wake() {
+    if (this.waking || this.running) return
+    this.waking = true
+    const previousWake = this.lastWake
+    this.lastWake = Date.now()
+    const events = this.pending
+    this.pending = []
+    try {
+      const state = await this.bridge.state(this.signal)
+      if (this.#limitReached()) {
+        this.waking = false
+        return
+      }
+      await this.#think(state, events)
+      this.#countThought()
+      // 会话结束时 onStatus 会收尾；万一没有等到，超时后也能继续。
+      if (this.waking) {
+        this.thinkTimer = setTimeout(() => {
+          this.log('这次思考太久没有结果，先按原版逻辑行动')
+          this.running = false
+          this.#finishThinking()
+        }, this.config.thinkTimeoutSeconds * 1000)
+      }
+    } catch (error) {
+      if (this.signal?.aborted) return
+      this.waking = false
+      // 没选小人或没载入存档是正常情况，等下一件事发生。
+      if (error instanceof BridgeError) {
+        this.lastWake = previousWake
+        return
+      }
+      this.log(`唤醒失败，稍后重试：${error.message}`)
+      this.pending = [...events, ...this.pending].slice(-MAX_PENDING)
+      this.#schedule()
+    }
+  }
+
+  async #think(state, events) {
+    const memory = this.memoryOf(state.key)
+    let session = memory.session
+    if (session && session.turns < this.config.sessionTurns) {
+      try {
+        await this.#prompt(session.id, { state, events, memory, introduce: false })
+        memory.setSession({ ...session, turns: session.turns + 1 })
+        return
+      } catch (error) {
+        if (this.signal?.aborted) throw error
+        this.log(`原来的会话无法继续，换一个新会话：${error.message}`)
+      }
+    }
+    const { sessionId } = await this.sessions.create({ cwd: memory.dir, agentPreset: 'oni-dupe' })
+    await this.#prompt(sessionId, { state, events, memory, introduce: true })
+    memory.setSession({ id: sessionId, turns: 1 })
+    // 标题只是方便在 dsh 里找到他，失败不影响思考。
+    await this.sessions.rename({ sessionId, title: `缺氧小人 ${state.self.name}` })
+      .catch(error => this.log(`无法设置会话标题：${error.message}`))
+  }
+
+  async #prompt(sessionId, input) {
+    if (this.sessionId !== sessionId) this.running = false
+    this.sessionId = sessionId
+    await this.sessions.prompt({
+      requestId: randomUUID(),
+      sessionId,
+      mode: 'queue',
+      content: [{ type: 'text', text: wakePrompt(input) }],
+    }, this.signal)
+  }
+
+  get #usageFile() { return path.join(this.home, 'usage.json') }
+
+  #thoughtsToday() {
+    const usage = readJson(this.#usageFile, {})
+    return usage.date === today() ? usage.count : 0
+  }
+
+  #countThought() {
+    writeJson(this.#usageFile, { date: today(), count: this.#thoughtsToday() + 1 })
+  }
+
+  #limitReached() {
+    const count = this.#thoughtsToday()
+    if (count < this.config.dailyLimit) return false
+    if (this.limitLogged !== today()) this.log(`今天已经思考 ${count} 次，达到上限，明天继续`)
+    this.limitLogged = today()
+    return true
+  }
+}

@@ -1,0 +1,185 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Klei.AI;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace AiDupe
+{
+    /// <summary>小人能知道的事：自己的身体、身边的环境、现在能做什么。不提供全图信息。</summary>
+    internal static class Perception
+    {
+        private const int SightRadius = 10;
+        private const int MaxOptions = 14;
+        private const int MaxBuildings = 12;
+        private static readonly Regex Tags = new Regex("<[^>]*>");
+
+        internal static string Plain(string text) => text == null ? "" : Tags.Replace(text, "");
+
+        internal static int? Percent(Amount amount, MinionIdentity dupe)
+        {
+            AmountInstance value = amount.Lookup(dupe.gameObject);
+            if (value == null || value.GetMax() <= 0f) return null;
+            return Mathf.RoundToInt(100f * value.value / value.GetMax());
+        }
+
+        /// <summary>原版刚刚判定为可做的任务，最合适的排在最前面。</summary>
+        internal static IEnumerable<Chore.Precondition.Context> Available(ChoreConsumer consumer)
+        {
+            List<Chore.Precondition.Context> contexts = consumer.GetLastPreconditionSnapshot().succeededContexts;
+            for (int i = contexts.Count - 1; i >= 0; i--)
+            {
+                Chore.Precondition.Context context = contexts[i];
+                if (context.chore != null && !context.chore.isComplete && context.IsSuccess()) yield return context;
+            }
+        }
+
+        internal static string Label(Chore chore, MinionIdentity dupe)
+        {
+            string what = Plain(chore.choreType.Name);
+            GameObject target = TargetOf(chore, dupe);
+            return target == null ? what : what + "（" + Plain(target.GetProperName()) + "）";
+        }
+
+        private static GameObject TargetOf(Chore chore, MinionIdentity dupe)
+        {
+            if (chore.isNull || chore.target == null || chore.target.isNull) return null;
+            GameObject target = chore.target.gameObject;
+            return target == null || target == dupe.gameObject ? null : target;
+        }
+
+        internal static JObject Describe(MinionIdentity dupe, ChoreConsumer consumer, ChoreDriver driver)
+        {
+            int cell = Grid.PosToCell(dupe.gameObject);
+            Chore current = driver.GetCurrentChore();
+            return new JObject
+            {
+                ["self"] = DescribeSelf(dupe),
+                ["doing"] = current == null ? null : Label(current, dupe),
+                ["time"] = DescribeTime(dupe),
+                ["place"] = DescribePlace(cell),
+                ["people"] = DescribePeople(dupe, cell),
+                ["buildings"] = DescribeBuildings(cell),
+                ["options"] = DescribeOptions(dupe, consumer, cell)
+            };
+        }
+
+        private static JObject DescribeSelf(MinionIdentity dupe)
+        {
+            var amounts = Db.Get().Amounts;
+            var traits = new JArray();
+            foreach (Trait trait in dupe.GetComponent<Traits>().TraitList)
+                if (!string.IsNullOrEmpty(trait.Name))
+                    traits.Add(Plain(trait.Name) + "：" + Plain(trait.description));
+
+            Personality personality = Db.Get().Personalities.TryGet(dupe.personalityResourceId);
+            return new JObject
+            {
+                ["name"] = Plain(dupe.GetProperName()),
+                ["about"] = personality == null ? null : Plain(personality.description),
+                ["traits"] = traits,
+                ["stress"] = Percent(amounts.Stress, dupe),
+                ["calories"] = Percent(amounts.Calories, dupe),
+                ["stamina"] = Percent(amounts.Stamina, dupe),
+                ["breath"] = Percent(amounts.Breath, dupe),
+                ["health"] = Percent(amounts.HitPoints, dupe),
+                ["bladder"] = Percent(amounts.Bladder, dupe)
+            };
+        }
+
+        private static JObject DescribeTime(MinionIdentity dupe)
+        {
+            ScheduleBlock block = dupe.GetComponent<Schedulable>()?.GetSchedule()?.GetCurrentScheduleBlock();
+            return new JObject
+            {
+                ["cycle"] = GameClock.Instance.GetCycle() + 1,
+                ["dayPercent"] = Mathf.RoundToInt(100f * GameClock.Instance.GetCurrentCycleAsPercentage()),
+                ["night"] = GameClock.Instance.IsNighttime(),
+                ["schedule"] = block == null ? null : Plain(block.name)
+            };
+        }
+
+        private static JObject DescribePlace(int cell)
+        {
+            if (!Grid.IsValidCell(cell)) return null;
+            Element element = Grid.Element[cell];
+            return new JObject
+            {
+                ["element"] = Plain(element.name),
+                ["breathable"] = element.HasTag(GameTags.Breathable),
+                ["massKg"] = System.Math.Round(Grid.Mass[cell], 2),
+                ["temperatureC"] = System.Math.Round(Grid.Temperature[cell] - 273.15f, 1)
+            };
+        }
+
+        private static JArray DescribePeople(MinionIdentity dupe, int cell)
+        {
+            var people = new JArray();
+            foreach (MinionIdentity other in Components.LiveMinionIdentities.Items)
+            {
+                if (other == null || other == dupe || !InSight(cell, Grid.PosToCell(other.gameObject))) continue;
+                Chore chore = other.GetComponent<ChoreDriver>()?.GetCurrentChore();
+                people.Add(new JObject
+                {
+                    ["name"] = Plain(other.GetProperName()),
+                    ["where"] = Direction(cell, Grid.PosToCell(other.gameObject)),
+                    ["doing"] = chore == null ? null : Label(chore, other)
+                });
+            }
+            return people;
+        }
+
+        private static JArray DescribeBuildings(int cell)
+        {
+            return new JArray(Components.BuildingCompletes.Items
+                .Where(b => b != null && InSight(cell, Grid.PosToCell(b.gameObject)))
+                .GroupBy(b => Plain(b.GetProperName()))
+                .OrderBy(g => g.Count()) // 砖、梯子这类数量多的不重要，排在后面
+                .Take(MaxBuildings)
+                .Select(g => g.Count() == 1 ? g.Key : g.Key + " ×" + g.Count()));
+        }
+
+        private static JArray DescribeOptions(MinionIdentity dupe, ChoreConsumer consumer, int cell)
+        {
+            var options = new JArray();
+            var seen = new HashSet<string>();
+            foreach (Chore.Precondition.Context context in Available(consumer))
+            {
+                // 强制任务由身体自己处理，不需要选择。
+                if (context.masterPriority.priority_class == PriorityScreen.PriorityClass.compulsory) continue;
+                string label = Label(context.chore, dupe);
+                if (!seen.Add(label)) continue; // 相同的事只列最合适的一个
+                GameObject target = TargetOf(context.chore, dupe);
+                options.Add(new JObject
+                {
+                    ["id"] = context.chore.id,
+                    ["what"] = label,
+                    ["where"] = target == null ? null : Direction(cell, Grid.PosToCell(target))
+                });
+                if (options.Count == MaxOptions) break;
+            }
+            return options;
+        }
+
+        private static bool InSight(int from, int to)
+        {
+            if (!Grid.IsValidCell(from) || !Grid.IsValidCell(to)) return false;
+            if (Grid.WorldIdx[from] != Grid.WorldIdx[to] || !Grid.IsVisible(to)) return false;
+            Vector2I a = Grid.CellToXY(from), b = Grid.CellToXY(to);
+            return Mathf.Abs(a.x - b.x) <= SightRadius && Mathf.Abs(a.y - b.y) <= SightRadius;
+        }
+
+        private static string Direction(int from, int to)
+        {
+            if (!Grid.IsValidCell(from) || !Grid.IsValidCell(to)) return null;
+            Vector2I a = Grid.CellToXY(from), b = Grid.CellToXY(to);
+            int dx = b.x - a.x, dy = b.y - a.y;
+            if (Mathf.Abs(dx) <= 1 && Mathf.Abs(dy) <= 1) return "就在身边";
+            string text = "";
+            if (dx != 0) text += (dx > 0 ? "右" : "左") + Mathf.Abs(dx) + "格";
+            if (dy != 0) text += (dy > 0 ? "上" : "下") + Mathf.Abs(dy) + "格";
+            return text;
+        }
+    }
+}

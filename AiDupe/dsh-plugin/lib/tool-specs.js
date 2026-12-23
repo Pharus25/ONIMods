@@ -1,0 +1,62 @@
+import { BridgeError } from './bridge.js'
+import { describeState } from './prompt.js'
+
+const text = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }
+
+/** 小人能做的 5 件事。getBrain 在调用时才取，插件重载后仍然有效。 */
+export function toolSpecs(getBrain) {
+  const tool = (name, description, parameters, act) => ({
+    name,
+    description,
+    parameters,
+    output: text,
+    async execute(args, exec) {
+      const brain = getBrain()
+      if (!brain) return '感觉不到自己的身体，暂时什么也做不了。'
+      try {
+        return await act(brain, args, exec?.signal)
+      } catch (error) {
+        // 游戏里的失败是小人会遇到的正常情况，告诉他原因就好。
+        if (error instanceof BridgeError) return `没有成功：${error.message}`
+        throw error
+      }
+    },
+  })
+
+  return [
+    tool('look_around', '重新看看自己的状态、周围环境和现在可以做的事。', {},
+      async (brain, _args, signal) => describeState(await brain.bridge.state(signal))),
+
+    tool('choose_task', '决定去做一件事。只能选“可以做的事”里列出的编号。', {
+      id: { type: 'number', required: true, description: '要做的事的编号' },
+    }, async (brain, { id }, signal) => {
+      if (!Number.isInteger(id)) return '没有成功：编号必须是整数。'
+      const { chosen } = await brain.bridge.choose(id, signal)
+      return `你决定去做：${chosen}`
+    }),
+
+    tool('say', '说一句话，会显示在你头顶。', {
+      text: { type: 'string', required: true, description: '要说的话，不超过 40 个字' },
+    }, async (brain, args, signal) => `你说：“${(await brain.bridge.say(args.text, signal)).said}”`),
+
+    tool('remember', '记住一件以后还想记得的事。', {
+      text: { type: 'string', required: true, description: '用自己的话写，一两句' },
+      importance: { type: 'number', description: '重要程度，1 是小事，5 是永远不想忘。默认 3' },
+    }, async (brain, args, signal) => {
+      const content = args.text.trim().slice(0, 300)
+      if (!content) return '没有成功：没有写要记住什么。'
+      const importance = Math.min(5, Math.max(1, Math.round(args.importance ?? 3)))
+      const state = await brain.bridge.state(signal)
+      brain.memoryOf(state.key).remember(content, importance, state.time.cycle)
+      return '记住了。'
+    }),
+
+    tool('set_goal', '定下或改变自己最近的目标。留空表示放下目标。', {
+      goal: { type: 'string', required: true, description: '一句话说明想达成什么' },
+    }, async (brain, args, signal) => {
+      const state = await brain.bridge.state(signal)
+      brain.memoryOf(state.key).setGoal(args.goal.trim().slice(0, 200))
+      return args.goal.trim() ? '目标定好了。' : '你放下了之前的目标。'
+    }),
+  ]
+}
