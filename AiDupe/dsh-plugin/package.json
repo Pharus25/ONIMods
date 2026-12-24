@@ -1,6 +1,6 @@
 {
   "name": "dsh-oni-dupe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "让 DeepSeek 成为《缺氧》里一个小人的大脑，需要配合 AiDupe 模组使用。",
   "keywords": ["dsh-plugin", "oxygen-not-included"],
   "private": true,

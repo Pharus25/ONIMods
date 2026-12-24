@@ -23,6 +23,25 @@ export function writeJson(file, value) {
 
 export { readJson }
 
+/** 来过殖民地的 AI 小人的名字，最近的在最后。模组把角色写在每个人的文件夹里。 */
+export function knownNames(home, limit = 30) {
+  const root = path.join(home, 'dupes')
+  let folders
+  try {
+    folders = fs.readdirSync(root)
+  } catch {
+    return []
+  }
+  const known = []
+  for (const folder of folders) {
+    const file = path.join(root, folder, 'character.json')
+    try {
+      known.push({ name: JSON.parse(fs.readFileSync(file, 'utf8')).name, time: fs.statSync(file).mtimeMs })
+    } catch { /* 旧版本留下的文件夹没有角色 */ }
+  }
+  return known.filter(k => k.name).sort((a, b) => a.time - b.time).slice(-limit).map(k => k.name)
+}
+
 /** 一个小人的记忆、目标和会话，每个小人一个文件夹。 */
 export class Memory {
   constructor(home, key) {

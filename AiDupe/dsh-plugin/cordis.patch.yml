@@ -1,7 +1,7 @@
 - insert:
     - id: oni-dupe
       name: dsh-oni-dupe
-    # 小人专用的会话预设：只有下面 5 个工具，不能执行命令或读写文件。
+    # 小人专用的会话预设：只有 allow 里的 5 个工具，不能执行命令或读写文件。
     - id: preset-oni-dupe
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -29,6 +29,37 @@
             name: '@deepseek-ai/dsh-tool-registry-native'
             config:
               allow: [look_around, choose_task, say, remember, set_goal]
+          - id: oni-dupe-tools
+            name: dsh-oni-dupe/tools
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+    # 只用来写新角色：除了交出角色，什么也做不了。
+    - id: preset-oni-dupe-creator
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: oni-dupe-creator
+        name: 缺氧小人 新角色
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: |-
+                你为《缺氧》写复制人角色。他们从打印舱里走出来，在小行星内部的殖民地里挖矿、种菜、修管道，努力活下去。
+
+                写一个让人想认识的人：有明确的性格、说话方式、喜好和小毛病，优点和缺点都要有。不要写成完美的英雄，也不要写他有殖民地里不存在的经历或能力。他刚被打印出来，没有过去的记忆。
+                名字用中文，简短顺口。写好后用 create_character 交出来，然后结束。
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow: [create_character]
           - id: oni-dupe-tools
             name: dsh-oni-dupe/tools
           - id: compaction

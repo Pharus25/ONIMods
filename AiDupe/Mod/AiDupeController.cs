@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -25,6 +24,8 @@ namespace AiDupe
         internal static AiDupeController Instance { get; private set; }
 
         private MinionIdentity dupe;
+        private string id;
+        private AiCharacter character;
         private ChoreConsumer consumer;
         private ChoreDriver driver;
         private Intent intent;
@@ -52,7 +53,7 @@ namespace AiDupe
 
             if (Time.unscaledTime < nextSlowTick) return;
             nextSlowTick = Time.unscaledTime + 1f;
-            if (dupe == null) RestoreSelection();
+            if (dupe == null) FindDupe();
             else if (dupe.gameObject.HasTag(GameTags.Dead))
             {
                 EventHub.Publish("died", "你死了。");
@@ -65,22 +66,41 @@ namespace AiDupe
             }
         }
 
-        // ---- 选择哪个小人 ----
-
-        internal bool IsBoundTo(MinionIdentity identity) => dupe != null && dupe == identity;
+        // ---- 接管哪个小人 ----
 
         internal bool Owns(ChoreConsumer other) => dupe != null && ReferenceEquals(consumer, other);
 
-        internal void Select(MinionIdentity identity)
+        /// <summary>按存档里的标记找到 AI 小人。刚来的、读档的、从火箭里出来的都走这里。</summary>
+        private void FindDupe()
         {
+            MinionIdentity identity = AiMark.FindLiving();
+            if (identity == null) return;
             Bind(identity);
-            Selection.Save(ColonyId(), InstanceId(identity));
-            EventHub.Publish("awake", "你在殖民地里睁开了眼睛。");
+
+            bool newborn = id == AiMark.Newborn;
+            AiMark.Newborn = null;
+            if (newborn) Announce();
+            EventHub.Publish("awake", newborn
+                ? "你刚刚从打印舱里走出来，第一次睁开眼睛看这个殖民地。"
+                : "你回到了殖民地的生活里。");
         }
 
-        internal void Release()
+        private void Bind(MinionIdentity identity)
         {
-            Selection.Save(ColonyId(), null);
+            dupe = identity;
+            id = AiMark.IdOf(identity);
+            character = AiCharacter.Load(id);
+            consumer = identity.GetComponent<ChoreConsumer>();
+            driver = identity.GetComponent<ChoreDriver>();
+            intent = null;
+            lastChore = driver.GetCurrentChore();
+            lastChoreLabel = lastChore == null ? null : Perception.Label(lastChore, dupe);
+            vitals.Reset();
+            Log.Info(identity.GetProperName() + " 是 AI 小人");
+        }
+
+        private void Release()
+        {
             dupe = null;
             consumer = null;
             driver = null;
@@ -88,42 +108,22 @@ namespace AiDupe
             bubble.Hide();
         }
 
-        private void RestoreSelection()
+        /// <summary>告诉玩家谁是 AI 小人，点通知可以找到他。</summary>
+        private void Announce()
         {
-            int? saved = Selection.Load(ColonyId());
-            if (saved == null) return;
-            foreach (MinionIdentity identity in Components.LiveMinionIdentities.Items)
-            {
-                if (identity == null || InstanceId(identity) != saved) continue;
-                Bind(identity);
-                EventHub.Publish("awake", "你回到了殖民地的生活里。");
-                return;
-            }
+            string about = character?.About ?? "";
+            dupe.gameObject.AddOrGet<Notifier>().Add(new Notification(
+                "AI 小人来了：" + Perception.Plain(dupe.GetProperName()), NotificationType.Good,
+                (_, __) => about, expires: false, click_focus: dupe.transform, clear_on_click: true));
         }
-
-        private void Bind(MinionIdentity identity)
-        {
-            dupe = identity;
-            consumer = identity.GetComponent<ChoreConsumer>();
-            driver = identity.GetComponent<ChoreDriver>();
-            intent = null;
-            lastChore = driver.GetCurrentChore();
-            lastChoreLabel = lastChore == null ? null : Perception.Label(lastChore, dupe);
-            vitals.Reset();
-            Log.Info(identity.GetProperName() + " 现在是 AI 小人");
-        }
-
-        private static string ColonyId() => SaveLoader.Instance.GameInfo.colonyGuid.ToString("N");
-
-        private static int InstanceId(MinionIdentity identity) => identity.GetComponent<KPrefabID>().InstanceID;
 
         // ---- 大脑调用的动作 ----
 
         internal JObject Describe()
         {
             RequireDupe();
-            JObject state = Perception.Describe(dupe, consumer, driver);
-            state["key"] = ColonyId() + "-" + InstanceId(dupe);
+            JObject state = Perception.Describe(dupe, character, consumer, driver);
+            state["key"] = id;
             state["intent"] = intent?.Label;
             return state;
         }
@@ -158,7 +158,7 @@ namespace AiDupe
         private void RequireDupe()
         {
             if (dupe == null)
-                throw new BridgeException("no_dupe", "还没有选定 AI 小人。请在游戏里选中一个小人，点“设为 AI 小人”。");
+                throw new BridgeException("no_dupe", "殖民地里现在没有 AI 小人。可以在游戏里选中打印舱，点“呼叫 AI 小人”。");
         }
 
         // ---- 把打算变成行动 ----
@@ -232,40 +232,6 @@ namespace AiDupe
             else if (ended != null && ended.choreType != Db.Get().ChoreTypes.Idle)
             {
                 EventHub.Publish("free", "你刚刚停下手里的事：" + endedLabel);
-            }
-        }
-
-        /// <summary>记住每个殖民地选中的小人。放在存档外，卸载模组不会影响存档。</summary>
-        private static class Selection
-        {
-            private static readonly string FilePath = Path.Combine(BridgeServer.HomeDir, "selection.json");
-            private static JObject cache;
-
-            internal static int? Load(string colony) => Read().Value<int?>(colony);
-
-            internal static void Save(string colony, int? instanceId)
-            {
-                JObject all = Read();
-                if (instanceId == null) all.Remove(colony);
-                else all[colony] = instanceId.Value;
-                try
-                {
-                    Directory.CreateDirectory(BridgeServer.HomeDir);
-                    File.WriteAllText(FilePath, all.ToString());
-                }
-                catch (Exception e) { Log.Warn("无法保存选中的小人：" + e.Message); }
-            }
-
-            private static JObject Read()
-            {
-                if (cache != null) return cache;
-                try { cache = File.Exists(FilePath) ? JObject.Parse(File.ReadAllText(FilePath)) : new JObject(); }
-                catch (Exception e)
-                {
-                    Log.Warn("无法读取选中的小人：" + e.Message);
-                    cache = new JObject();
-                }
-                return cache;
             }
         }
     }

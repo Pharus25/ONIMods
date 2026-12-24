@@ -3,7 +3,7 @@ import { describeState } from './prompt.js'
 
 const text = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }
 
-/** 小人能做的 5 件事。getBrain 在调用时才取，插件重载后仍然有效。 */
+/** 小人能做的 5 件事，以及写新角色用的 create_character。getBrain 在调用时才取，插件重载后仍然有效。 */
 export function toolSpecs(getBrain) {
   const tool = (name, description, parameters, act) => ({
     name,
@@ -58,5 +58,12 @@ export function toolSpecs(getBrain) {
       brain.memoryOf(state.key).setGoal(args.goal.trim().slice(0, 200))
       return args.goal.trim() ? '目标定好了。' : '你放下了之前的目标。'
     }),
+
+    tool('create_character', '交出写好的复制人。只需要调用一次。', {
+      name: { type: 'string', required: true, description: '名字，2 到 6 个字' },
+      about: { type: 'string', required: true, description: '一句话简介，不超过 40 个字，会显示给玩家' },
+      persona: { type: 'string', required: true, description: '性格、说话方式、喜好和小毛病，100 到 200 个字' },
+    }, async (brain, { name, about, persona }, signal) =>
+      `${await brain.prepareCharacter({ name, about, persona }, signal)} 准备好了。`),
   ]
 }

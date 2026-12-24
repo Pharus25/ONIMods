@@ -12,7 +12,7 @@ import { toolSpecs } from '../lib/tool-specs.js'
 
 const STATE = {
   key: 'colony-1', intent: null, doing: '空闲',
-  self: { name: 'Ada', about: '好奇的人。', traits: ['怕黑：夜里压力更大'], stress: 35, calories: 60, stamina: 80, breath: 100, health: 100, bladder: null },
+  self: { name: 'Ada', about: '好奇的人。', persona: '说话爱打比方。', traits: ['怕黑：夜里压力更大'], stress: 35, calories: 60, stamina: 80, breath: 100, health: 100, bladder: null },
   time: { cycle: 12, dayPercent: 40, night: false, schedule: '工作' },
   place: { element: '氧气', breathable: true, massKg: 1.8, temperatureC: 24.5 },
   people: [{ name: 'Max', where: '右3格', doing: '挖掘（砂岩）' }],
@@ -23,7 +23,7 @@ const STATE = {
 /** 模拟游戏里的 AiDupe 模组。 */
 class FakeGame {
   constructor(home) {
-    Object.assign(this, { home, token: 'secret', epoch: 'first', seq: 0, log: [], calls: [], waiters: [], dupe: true })
+    Object.assign(this, { home, token: 'secret', epoch: 'first', seq: 0, log: [], calls: [], waiters: [], dupe: true, wantsCharacter: false, character: null })
   }
 
   async start() {
@@ -53,13 +53,18 @@ class FakeGame {
     if (url.pathname === '/events') {
       const after = Number(url.searchParams.get('after'))
       if (this.seq <= after) await new Promise(resolve => this.waiters.push(resolve))
-      return send(200, { ok: true, epoch: this.epoch, seq: this.seq, events: this.log.filter(e => e.seq > after) })
+      return send(200, { ok: true, epoch: this.epoch, seq: this.seq, events: this.log.filter(e => e.seq > after), wantsCharacter: this.wantsCharacter })
     }
-    if (!this.dupe) return send(409, { ok: false, code: 'no_dupe', message: '还没有选定 AI 小人。' })
-    if (url.pathname === '/state') return send(200, { ok: true, ...STATE })
     let raw = ''
     for await (const chunk of req) raw += chunk
-    const body = JSON.parse(raw)
+    const body = raw && JSON.parse(raw)
+    if (url.pathname === '/character') { // 还没有殖民地时也能用
+      if (!this.wantsCharacter) return send(409, { ok: false, code: 'not_wanted', message: '已经有一个角色在等着了。' })
+      Object.assign(this, { character: body, wantsCharacter: false })
+      return send(200, { ok: true, name: body.name })
+    }
+    if (!this.dupe) return send(409, { ok: false, code: 'no_dupe', message: '殖民地里现在没有 AI 小人。' })
+    if (url.pathname === '/state') return send(200, { ok: true, ...STATE })
     this.calls.push([url.pathname, body])
     if (url.pathname === '/say') return send(200, { ok: true, said: body.text })
     if (body.id !== 7) return send(409, { ok: false, code: 'task_unavailable', message: '这件事现在做不了了。' })
@@ -131,7 +136,7 @@ test('连上游戏后唤醒小人，说明他是谁和处境，动作传回游�
 
   assert.equal(sessions.created[0].agentPreset, 'oni-dupe')
   const { text } = sessions.prompts[0]
-  for (const part of ['你叫Ada', '怕黑', '压力 35%', 'Max，右3格', '编号 7：挖掘（砂岩），右4格']) assert.ok(text.includes(part), part)
+  for (const part of ['你叫Ada', '好奇的人', '说话爱打比方', '怕黑', '压力 35%', 'Max，右3格', '编号 7：挖掘（砂岩），右4格']) assert.ok(text.includes(part), part)
   assert.ok(!text.includes('尿意'), '没有的数值不显示')
   assert.deepEqual(game.calls, [['/choose', { id: 7 }], ['/say', { text: '我去挖矿啦' }]])
   assert.deepEqual(results, ['你决定去做：挖掘（砂岩）', '你说：“我去挖矿啦”'])
@@ -189,7 +194,7 @@ test('会话失效或思考次数用完时换新会话，记忆和目标保留',
   assert.equal(new Memory(home, 'colony-1').goal, '造一间卧室')
 })
 
-test('还没选小人时不调用模型，选好后立刻醒来', async () => {
+test('没有 AI 小人时不调用模型，他来了以后立刻醒来', async () => {
   game.dupe = false
   launch({ minIntervalSeconds: 60 })
   await sleep(150)
@@ -222,4 +227,55 @@ test('做不到的事告诉小人原因，而不是报错', async () => {
   assert.match(await runTool(brain, 'look_around', {}), /感觉不到自己的身体/)
   assert.match(await runTool(null, 'say', { text: '喂' }), /什么也做不了/)
   await game.start()
+})
+
+const NEWCOMER = { name: '小石', about: '爱收集石头。', persona: '话少，但很可靠。' }
+
+test('游戏需要新角色时提前写好，用掉后再写下一个，并避开来过的人', async () => {
+  Object.assign(game, { dupe: false, wantsCharacter: true })
+  fs.mkdirSync(path.join(home, 'dupes', 'a1'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'dupes', 'a1', 'character.json'), JSON.stringify({ name: '老周' }))
+  fs.mkdirSync(path.join(home, 'dupes', 'old'))
+  let brain
+  const results = []
+  sessions.think = async () => { results.push(await runTool(brain, 'create_character', NEWCOMER)) }
+  brain = launch()
+  await until(() => results.length === 1, '写好角色')
+  assert.equal(sessions.created[0].agentPreset, 'oni-dupe-creator')
+  assert.match(sessions.prompts[0].text, /老周/)
+  assert.deepEqual(game.character, NEWCOMER)
+  assert.deepEqual(results, ['小石 准备好了。'])
+
+  game.publish('free', '无关的事')
+  await sleep(100)
+  assert.equal(sessions.created.length, 1, '已经有角色时不应再写')
+  game.wantsCharacter = true
+  game.publish('awake', '他用掉了角色')
+  await until(() => sessions.created.length === 2, '下一个角色')
+})
+
+test('没写成角色时不会反复调用模型', async () => {
+  Object.assign(game, { dupe: false, wantsCharacter: true })
+  launch()
+  await until(() => sessions.prompts.length === 1, '第一次尝试')
+  for (let i = 0; i < 5; i++) {
+    game.publish('free', '甲')
+    await sleep(20)
+  }
+  assert.equal(sessions.prompts.length, 1)
+})
+
+test('达到每日上限后也不写角色', async () => {
+  Object.assign(game, { dupe: false, wantsCharacter: true })
+  fs.writeFileSync(path.join(home, 'usage.json'), JSON.stringify({ date: new Date().toLocaleDateString('sv-SE'), count: 1 }))
+  launch({ dailyLimit: 1 })
+  await until(() => logs.some(l => l.includes('上限')), '上限日志')
+  assert.equal(sessions.created.length, 0)
+})
+
+test('预设只开放该有的工具，且每个工具都存在', () => {
+  const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const allowed = [...patch.matchAll(/allow: \[(.+)\]/g)].map(m => m[1].split(', '))
+  assert.deepEqual(allowed, [['look_around', 'choose_task', 'say', 'remember', 'set_goal'], ['create_character']])
+  assert.deepEqual(toolSpecs(() => null).map(t => t.name).sort(), allowed.flat().sort())
 })

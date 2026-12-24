@@ -216,7 +216,11 @@ namespace AiDupe
                 case "GET /events":
                     long.TryParse(request.QueryString["after"], out long after);
                     int.TryParse(request.QueryString["wait"], out int wait);
-                    return EventHub.WaitAfter(after, Math.Max(0, Math.Min(wait, MaxPollMs)));
+                    JObject events = EventHub.WaitAfter(after, Math.Max(0, Math.Min(wait, MaxPollMs)));
+                    events["wantsCharacter"] = AiCharacter.Wanted;
+                    return events;
+                case "POST /character":
+                    return AiCharacter.Prepare(ReadBody(request));
                 case "GET /state":
                     return MainThread.Run(() => Controller().Describe());
                 case "POST /choose":

@@ -24,6 +24,14 @@ export function describeState(state) {
   return lines.join('\n')
 }
 
+/** 请模型写出下一个 AI 小人。 */
+export function characterPrompt(names) {
+  return [
+    '写一个即将从打印舱里走出来的复制人。',
+    names.length ? `这些人已经来过，名字和性格都不要和他们相似：${names.join('、')}。` : '',
+  ].filter(Boolean).join('\n')
+}
+
 /** 每次唤醒时发给模型的完整内容。 */
 export function wakePrompt({ state, events, memory, introduce }) {
   const { self } = state
@@ -32,6 +40,7 @@ export function wakePrompt({ state, events, memory, introduce }) {
     parts.push([
       `【你是谁】你叫${self.name}。${self.about ?? ''}`,
       self.traits.length ? `你的特质：\n${list(self.traits)}` : '',
+      self.persona ? `你的性格：${self.persona}` : '',
       memory.persona,
     ].filter(Boolean).join('\n'))
   } else {

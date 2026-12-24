@@ -49,13 +49,13 @@ namespace AiDupe
             return target == null || target == dupe.gameObject ? null : target;
         }
 
-        internal static JObject Describe(MinionIdentity dupe, ChoreConsumer consumer, ChoreDriver driver)
+        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver)
         {
             int cell = Grid.PosToCell(dupe.gameObject);
             Chore current = driver.GetCurrentChore();
             return new JObject
             {
-                ["self"] = DescribeSelf(dupe),
+                ["self"] = DescribeSelf(dupe, character),
                 ["doing"] = current == null ? null : Label(current, dupe),
                 ["time"] = DescribeTime(dupe),
                 ["place"] = DescribePlace(cell),
@@ -65,7 +65,7 @@ namespace AiDupe
             };
         }
 
-        private static JObject DescribeSelf(MinionIdentity dupe)
+        private static JObject DescribeSelf(MinionIdentity dupe, AiCharacter character)
         {
             var amounts = Db.Get().Amounts;
             var traits = new JArray();
@@ -73,11 +73,11 @@ namespace AiDupe
                 if (!string.IsNullOrEmpty(trait.Name))
                     traits.Add(Plain(trait.Name) + "：" + Plain(trait.description));
 
-            Personality personality = Db.Get().Personalities.TryGet(dupe.personalityResourceId);
             return new JObject
             {
                 ["name"] = Plain(dupe.GetProperName()),
-                ["about"] = personality == null ? null : Plain(personality.description),
+                ["about"] = character?.About,
+                ["persona"] = character?.Persona,
                 ["traits"] = traits,
                 ["stress"] = Percent(amounts.Stress, dupe),
                 ["calories"] = Percent(amounts.Calories, dupe),

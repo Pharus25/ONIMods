@@ -16,35 +16,116 @@ namespace AiDupe
             }
         }
 
-        /// <summary>给每个小人的菜单加上“AI 小人”开关。</summary>
-        [HarmonyPatch(typeof(MinionIdentity), "OnSpawn")]
-        public static class MinionIdentity_OnSpawn
+        // ---- 来到殖民地 ----
+
+        /// <summary>新殖民地：在玩家选好的小人后面加上 AI 小人，由原版一起生成。</summary>
+        [HarmonyPatch(typeof(NewBaseScreen), "SpawnMinions")]
+        public static class NewBaseScreen_SpawnMinions
         {
-            public static void Postfix(MinionIdentity __instance)
+            public static void Prefix(ref ITelepadDeliverable[] ___m_minionStartingStats)
+            {
+                try
+                {
+                    ___m_minionStartingStats = ___m_minionStartingStats.Append(AiDupeStats.Create(___m_minionStartingStats));
+                }
+                catch (Exception e)
+                {
+                    // 不能影响开局，之后还可以从打印舱呼叫。
+                    Log.Warn("无法在开局加入 AI 小人：" + e);
+                }
+            }
+        }
+
+        /// <summary>小人的身体刚做好时打上标记，之后读档就靠它认人。</summary>
+        [HarmonyPatch(typeof(MinionStartingStats), nameof(MinionStartingStats.Apply))]
+        public static class MinionStartingStats_Apply
+        {
+            public static void Postfix(MinionStartingStats __instance, GameObject go)
+            {
+                if (__instance is AiDupeStats stats) AiMark.Create(go, stats.Character);
+            }
+        }
+
+        /// <summary>殖民地里没有活着的 AI 小人时，打印舱的菜单里会有呼叫按钮。</summary>
+        [HarmonyPatch(typeof(Telepad), "OnSpawn")]
+        public static class Telepad_OnSpawn
+        {
+            public static void Postfix(Telepad __instance)
             {
                 __instance.Subscribe((int)GameHashes.RefreshUserMenu, _ => AddButton(__instance));
             }
 
-            private static void AddButton(MinionIdentity identity)
+            private static void AddButton(Telepad telepad)
             {
-                AiDupeController controller = AiDupeController.Instance;
-                if (controller == null || identity == null) return;
-
-                bool isAi = controller.IsBoundTo(identity);
-                Game.Instance.userMenu.AddButton(identity.gameObject, new KIconButtonMenu.ButtonInfo(
+                if (telepad == null || AiMark.AnyLiving()) return;
+                if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsGameOver()) return;
+                Game.Instance.userMenu.AddButton(telepad.gameObject, new KIconButtonMenu.ButtonInfo(
                     "action_follow_cam",
-                    isAi ? "解除 AI 小人" : "设为 AI 小人",
-                    () =>
-                    {
-                        if (isAi) controller.Release();
-                        else controller.Select(identity);
-                        Game.Instance.userMenu.Refresh(identity.gameObject);
-                    },
-                    tooltipText: isAi
-                        ? "让这个小人恢复成普通小人"
-                        : "让 DeepSeek 成为这个小人的大脑（需要运行 dsh 和 dsh-oni-dupe 插件）"));
+                    "呼叫 AI 小人",
+                    () => Call(telepad),
+                    tooltipText: "让一个由 DeepSeek 当大脑的小人来到殖民地，不占用打印次数。\n没有运行 dsh 时，他会像普通小人一样生活。"));
+            }
+
+            private static void Call(Telepad telepad)
+            {
+                if (AiMark.AnyLiving()) return; // 他刚出来、菜单还没刷新时又点了一次
+                try
+                {
+                    AiDupeStats stats = AiDupeStats.Create();
+                    Immigration_EndImmigration.Skip = true;
+                    telepad.OnAcceptDelivery(stats);
+                }
+                catch (Exception e) { Log.Warn("呼叫 AI 小人时出错：" + e); }
+                finally { Immigration_EndImmigration.Skip = false; }
             }
         }
+
+        /// <summary>原版接收小人时会结束这一轮打印，呼叫 AI 小人时跳过这一步。</summary>
+        [HarmonyPatch(typeof(Immigration), nameof(Immigration.EndImmigration))]
+        public static class Immigration_EndImmigration
+        {
+            internal static bool Skip;
+
+            public static bool Prefix() => !Skip;
+        }
+
+        /// <summary>简介页原本按编号显示原版角色的介绍，换成他自己的。</summary>
+        [HarmonyPatch(typeof(MinionPersonalityPanel), "RefreshBioPanel")]
+        public static class MinionPersonalityPanel_RefreshBioPanel
+        {
+            public static void Postfix(CollapsibleDetailContentPanel targetPanel, GameObject targetEntity)
+            {
+                string id = AiMark.IdOf(targetEntity.transform);
+                AiCharacter character = id == null ? null : AiCharacter.Load(id);
+                if (character != null) targetPanel.SetLabel("personality", character.About, "由 DeepSeek 当大脑的 AI 小人");
+            }
+        }
+
+        // ---- 原版火箭会把乘员换成另一个物体存起来，标记要跟着走 ----
+
+        [HarmonyPatch(typeof(MinionStorage), "CreateSerializedMinion")]
+        public static class MinionStorage_CreateSerializedMinion
+        {
+            public static void Prefix(GameObject src_minion, out string __state) => __state = AiMark.IdOf(src_minion.transform);
+
+            public static void Postfix(KPrefabID __result, string __state)
+            {
+                if (__state != null) AiMark.Put(__result.gameObject, __state);
+            }
+        }
+
+        [HarmonyPatch(typeof(MinionStorage), nameof(MinionStorage.DeserializeMinion), typeof(GameObject), typeof(Vector3))]
+        public static class MinionStorage_DeserializeMinion
+        {
+            public static void Prefix(GameObject sourceMinion, out string __state) => __state = AiMark.IdOf(sourceMinion.transform);
+
+            public static void Postfix(GameObject __result, string __state)
+            {
+                if (__state != null) AiMark.Put(__result, __state);
+            }
+        }
+
+        // ---- 决策 ----
 
         /// <summary>
         /// 小人决策的入口。原版已经算出“现在能做的任务”并挑了一个，

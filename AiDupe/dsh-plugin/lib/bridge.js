@@ -24,6 +24,7 @@ export class Bridge {
 
   state(signal) { return this.#call('GET', '/state', undefined, signal) }
   choose(id, signal) { return this.#call('POST', '/choose', { id }, signal) }
+  prepareCharacter(character, signal) { return this.#call('POST', '/character', character, signal) }
   say(text, signal) { return this.#call('POST', '/say', { text }, signal) }
 
   async #call(method, route, body, signal, timeoutMs = 10_000) {

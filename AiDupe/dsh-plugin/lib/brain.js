@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BridgeError } from './bridge.js'
-import { Memory, readJson, writeJson } from './memory.js'
-import { wakePrompt } from './prompt.js'
+import { Memory, knownNames, readJson, writeJson } from './memory.js'
+import { characterPrompt, wakePrompt } from './prompt.js'
 
 const DEFAULTS = {
   minIntervalSeconds: 30, // 两次思考至少间隔多久
@@ -12,6 +12,7 @@ const DEFAULTS = {
   sessionTurns: 40, // 一个会话思考多少次后换新会话，避免上下文越来越长
   thinkTimeoutSeconds: 180,
   retrySeconds: 5, // 游戏没开时多久重试一次
+  characterRetrySeconds: 600, // 没写成下一个角色时多久再试
 }
 const MAX_PENDING = 20
 
@@ -44,6 +45,7 @@ export class Brain {
     this.thinkTimer = null
     this.memory = null
     this.limitLogged = ''
+    this.nextCharacterAt = 0 // 到这个时间才可以再写角色
   }
 
   memoryOf(key) {
@@ -63,6 +65,7 @@ export class Brain {
         const reply = await this.bridge.events(online ? after : -1, signal)
         if (!online) this.log('已连接游戏')
         online = true
+        if (reply.wantsCharacter) void this.#writeCharacter()
         if (reply.epoch !== epoch) {
           // 刚连上，或游戏重启过：之前积压的事已经过时，从现在开始。
           epoch = reply.epoch
@@ -82,6 +85,28 @@ export class Brain {
     }
     clearTimeout(this.timer)
     clearTimeout(this.thinkTimer)
+  }
+
+  /** 提前写好下一个 AI 小人，这样开局或呼叫时不用等。结果由 create_character 工具交给游戏。 */
+  async #writeCharacter() {
+    if (Date.now() < this.nextCharacterAt || this.#limitReached()) return
+    this.nextCharacterAt = Date.now() + this.config.characterRetrySeconds * 1000
+    try {
+      const { sessionId } = await this.sessions.create({ cwd: this.home, agentPreset: 'oni-dupe-creator' })
+      await this.#send(sessionId, characterPrompt(knownNames(this.home)))
+      this.#countThought()
+      await this.sessions.rename({ sessionId, title: '缺氧小人 新角色' })
+        .catch(error => this.log(`无法设置会话标题：${error.message}`))
+    } catch (error) {
+      if (!this.signal?.aborted) this.log(`暂时写不了新角色，到时会用内置角色：${error.message}`)
+    }
+  }
+
+  async prepareCharacter(character, signal) {
+    const { name } = await this.bridge.prepareCharacter(character, signal)
+    this.nextCharacterAt = 0 // 这个角色用掉以后，可以马上写下一个
+    this.log(`下一个 AI 小人准备好了：${name}`)
+    return name
   }
 
   receive(events) {
@@ -140,7 +165,7 @@ export class Brain {
     } catch (error) {
       if (this.signal?.aborted) return
       this.waking = false
-      // 没选小人或没载入存档是正常情况，等下一件事发生。
+      // 没有 AI 小人或没载入存档是正常情况，等下一件事发生。
       if (error instanceof BridgeError) {
         this.lastWake = previousWake
         return
@@ -175,11 +200,15 @@ export class Brain {
   async #prompt(sessionId, input) {
     if (this.sessionId !== sessionId) this.running = false
     this.sessionId = sessionId
-    await this.sessions.prompt({
+    await this.#send(sessionId, wakePrompt(input))
+  }
+
+  #send(sessionId, text) {
+    return this.sessions.prompt({
       requestId: randomUUID(),
       sessionId,
       mode: 'queue',
-      content: [{ type: 'text', text: wakePrompt(input) }],
+      content: [{ type: 'text', text }],
     }, this.signal)
   }
 
