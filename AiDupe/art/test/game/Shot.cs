@@ -1,0 +1,229 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using HarmonyLib;
+using KMod;
+using UnityEngine;
+
+namespace AiDupeShot
+{
+    /// <summary>只在测试时临时装上的模组：读档，让 AI 小人按 game.py 给的步骤做动作，逐帧截图，然后退出游戏。</summary>
+    public class Load : UserMod2 { }
+
+    [HarmonyPatch(typeof(MainMenu), "OnSpawn")]
+    static class OnMenu { static void Postfix() { if (Run.I == null) Run.Make(); } }
+
+    [HarmonyPatch(typeof(Game), "OnSpawn")]
+    static class OnGame { static void Postfix() { if (Run.I != null) Run.I.StartCoroutine(Run.I.Guard(Run.I.Play())); } }
+
+    /// <summary>不让她自己找活干，不然会跟测试抢着走。</summary>
+    [HarmonyPatch(typeof(ChoreConsumer), "FindNextChore")]
+    static class NoChores
+    {
+        static bool Prefix(ChoreConsumer __instance, ref bool __result)
+        {
+            if (Run.Hold == null || __instance.gameObject != Run.Hold) return true;
+            return __result = false;
+        }
+    }
+
+    class Run : MonoBehaviour
+    {
+        internal static Run I;
+        internal static GameObject Hold;
+        string[] cfg;
+        MinionIdentity d;
+        KBatchedAnimController k;
+        Navigator nav;
+        int home;
+        Vector3 at;
+        NavType stance = NavType.Floor;
+
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
+
+        internal static void Make() { var g = new GameObject("AiDupeShot"); DontDestroyOnLoad(g); I = g.AddComponent<Run>(); I.StartCoroutine(I.Menu()); }
+        static void Back() => SetWindowPos(FindWindow("UnityWndClass", "Oxygen Not Included"), (IntPtr)1, 0, 0, 0, 0, 0x13);  // 放到别的窗口后面
+        static void Say(string s) => Debug.Log("[Shot] " + s);
+        static WaitForSecondsRealtime Wait(float s) => new WaitForSecondsRealtime(s);
+        static float Now => Time.realtimeSinceStartup;
+        static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+
+        IEnumerator Menu()
+        {
+            cfg = File.ReadAllLines(Environment.GetEnvironmentVariable("AIDUPE_SHOT"));  // 存档、截图文件夹，后面每行一个步骤
+            Application.runInBackground = true;
+            Screen.SetResolution(1280, 800, false);
+            yield return Wait(2);
+            Back();
+            LoadScreen.DoLoad(cfg[0]);
+        }
+
+        /// <summary>出错也要退出游戏，game.py 才能还原设置。</summary>
+        internal IEnumerator Guard(IEnumerator e)
+        {
+            var stack = new Stack<IEnumerator>();
+            stack.Push(e);
+            while (stack.Count > 0)
+            {
+                object c = null; bool more;
+                try { more = stack.Peek().MoveNext(); if (more) c = stack.Peek().Current; }
+                catch (Exception x) { Say("FAIL " + x); break; }
+                if (!more) { stack.Pop(); continue; }
+                if (c is IEnumerator inner && !(c is CustomYieldInstruction)) { stack.Push(inner); continue; }
+                yield return c;
+            }
+            Say("done");
+            yield return Wait(1);
+            App.Quit();
+        }
+
+        internal IEnumerator Play()
+        {
+            yield return Wait(3);
+            Back();
+            SaveGame.Instance.AutoSaveCycleInterval = 0;
+            d = Components.LiveMinionIdentities.Items.FirstOrDefault(m => m.GetComponent<KPrefabID>().Tags.Any(t => t.Name != null && t.Name.StartsWith("AiDupe_")));
+            if (d == null) { Say("FAIL 存档里没有 AI 小人"); yield break; }
+            k = d.GetComponent<KBatchedAnimController>(); nav = d.GetComponent<Navigator>();
+            foreach (var c in FindObjectsOfType<ConfirmDialogScreen>()) c.Deactivate();
+            yield return Wait(.5f);
+            DebugHandler.ToggleScreenshotMode();
+            while (SpeedControlScreen.Instance.IsPaused) SpeedControlScreen.Instance.Unpause(false);
+            foreach (var m in Components.LiveMinionIdentities.Items) { m.GetComponent<Brain>().Suspend("shot"); m.GetComponent<ChoreDriver>().StopChore(); }
+            Hold = d.gameObject;
+            d.GetSMI<ScaldingMonitor.Instance>()?.StopSM("shot");
+            home = Grid.PosToCell(d); at = Grid.CellToPosCBC(home, Grid.SceneLayer.Move);
+            foreach (var line in cfg.Skip(2).Where(x => x.Trim() != "")) { Say("> " + line); yield return Step(line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)); }
+        }
+
+        int Cell(string x, string y) => Grid.OffsetCell(home, int.Parse(x), int.Parse(y));
+        void Heal() { var hp = d.GetComponent<Health>(); hp.hitPoints = hp.maxHitPoints; }
+        void Look(float size = 2.3f) => CameraController.Instance.SnapTo(d.transform.GetPosition() + Vector3.up * .8f, size);
+
+        IEnumerator Step(string[] s)
+        {
+            switch (s[0])
+            {
+                case "clear":  // clear x0 x1 y0 y1：挖空一片
+                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (Grid.Solid[c] && !Grid.Foundation[c]) SimMessages.Dig(c); }
+                    yield return Wait(.5f); break;
+                case "column":  // column Ladder x y0 y1：挖空后造一列梯子（Ladder）或滑杆（FirePole）
+                    var def = Assets.GetBuildingDef(s[1]);
+                    for (int y = int.Parse(s[3]); y <= int.Parse(s[4]) + 1; y++) { int c = Grid.OffsetCell(home, int.Parse(s[2]), y); if (Grid.Solid[c] && !Grid.Foundation[c]) SimMessages.Dig(c); }  // 顶上多挖一格放头
+                    yield return Wait(.5f);
+                    for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, int.Parse(s[2]), y); if (!Grid.Foundation[c]) def.Build(c, Orientation.Neutral, null, def.DefaultElements(), 293f, false); }
+                    yield return Wait(1f); d.transform.SetPosition(at); nav.SetCurrentNavType(NavType.Floor); break;
+                case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole
+                case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
+                case "wait": yield return Film(s[1], F(s[2]), null); break;  // wait 标签 秒
+                case "clip": yield return Clip(s[1], Assets.GetAnim(s[2] + "_kanim"), s[3], F(s[4])); break;  // clip 标签 anim_文件 动作 秒：摆拍，循环播放
+                case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作
+                case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
+                default: Say("FAIL 不认识的步骤 " + s[0]); break;
+            }
+        }
+
+        /// <summary>每 0.05 秒截一张，换动作时记到日志里。each 返回 false 就停。</summary>
+        IEnumerator Film(string tag, float max, Func<bool> each, bool follow = true)
+        {
+            float a = Now; string last = ""; int n = 0;
+            while (Now - a < max)
+            {
+                Heal();
+                if (each != null && !each()) break;
+                var an = k.GetCurrentAnim(); string id = an.animFile.name + "." + an.name + " " + an.numFrames;
+                if (id != last) Say($"  {tag} {n} {id}");
+                last = id;
+                if (follow) Look();
+                yield return null;
+                ScreenCapture.CaptureScreenshot($"{cfg[1]}/{tag}_{n++:000}.png");
+                float next = Now + .05f;
+                while (Now < next) { if (each != null && !each()) break; yield return null; }
+            }
+            Say($"  {tag} 共 {n} 张");
+        }
+
+        IEnumerator Go(string tag, int c)
+        {
+            if (!nav.CanReach(c)) { Say("FAIL 走不到 " + tag); yield break; }
+            var chores = d.GetComponent<ChoreDriver>(); if (chores.GetCurrentChore() != null) chores.StopChore();
+            nav.GoTo(c); float a = Now, end = 0;
+            yield return Film(tag, 9f, () =>
+            {
+                if (!nav.IsMoving() && Now - a > .3f) { if (Grid.PosToCell(d) != c) nav.GoTo(c); else if (end == 0) end = Now + .25f; }
+                return end == 0 || Now < end;
+            });
+        }
+
+        IEnumerator Clip(string tag, KAnimFile file, string name, float sec)
+        {
+            if (file == null) { Say("FAIL 没有这个动作文件"); yield break; }
+            d.transform.SetPosition(at); nav.SetCurrentNavType(stance); Look();
+            k.AddAnimOverrides(file, 100); k.Play(name, KAnim.PlayMode.Loop);
+            yield return Film(tag, sec, () => { if (k.GetCurrentAnim().name != name) k.Play(name, KAnim.PlayMode.Loop); return true; }, false);
+            k.RemoveAnimOverrides(file);
+        }
+
+        IEnumerator Work(string tag, string id, float sec)
+        {
+            var def = Assets.GetBuildingDef(id); GameObject g = null; string why = "";
+            if (def == null) { Say("FAIL 没有这种建筑 " + id); yield break; }
+            for (int r = 0; r <= 12 && g == null; r++) foreach (int s in new[] { 1, -1 })
+            {
+                int c = Grid.OffsetCell(home, s * r, 0);
+                if (!def.IsValidPlaceLocation(null, c, Orientation.Neutral, out why) || !def.IsValidBuildLocation(null, c, Orientation.Neutral, false, out why)) continue;
+                g = def.Build(c, Orientation.Neutral, null, def.DefaultElements(), 293f, false); break;
+            }
+            if (g == null) { Say("FAIL 附近放不下 " + id + "：" + why); yield break; }
+            yield return Wait(.6f);
+            var wk = g.GetComponents<Workable>().FirstOrDefault(w => w.overrideAnims != null && w.overrideAnims.Any(f => f != null && f.name.StartsWith("anim_interacts")));
+            if (wk == null) { Say("FAIL 这台机器上找不到带动作的工作：" + string.Join(",", g.GetComponents<Workable>().Select(w => w.GetType().Name))); yield break; }
+            d.transform.SetPosition(Grid.CellToPosCBC(Grid.PosToCell(g), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); Say("  " + wk.GetType().Name);
+            yield return Use(tag, wk, sec);
+            Util.KDestroyGameObject(g); yield return Wait(.2f); d.transform.SetPosition(at);
+        }
+
+        IEnumerator Aim(string tag, int dx, int dy, bool build, float sec)
+        {
+            d.transform.SetPosition(at); nav.SetCurrentNavType(stance); int c = Grid.OffsetCell(home, dx, dy); GameObject g;
+            if (Grid.Foundation[c]) { Say("FAIL 目标是砖块，不能用"); yield break; }
+            if (build)
+            {
+                if (Grid.Solid[c]) SimMessages.Dig(c);
+                yield return Wait(.4f);
+                var def = Assets.GetBuildingDef("Tile"); g = def.Instantiate(Grid.CellToPosCBC(c, def.SceneLayer), Orientation.Neutral, def.DefaultElements(), 0);
+            }
+            else
+            {
+                if (!Grid.Solid[c]) SimMessages.ReplaceElement(c, SimHashes.Granite, CellEventLogger.Instance.DebugTool, 2000f, 293f);
+                yield return Wait(.4f); g = DigTool.PlaceDig(c);
+            }
+            if (g == null) { Say("FAIL 没有目标"); yield break; }
+            yield return Wait(.1f); d.transform.SetPosition(at); nav.SetCurrentNavType(stance); Look();
+            yield return Use(tag, build ? (Workable)g.GetComponent<Constructable>() : g.GetComponent<Diggable>(), sec);
+            if (g != null) Util.KDestroyGameObject(g);
+            if (!build && Grid.Solid[c]) SimMessages.Dig(c);
+            yield return Wait(.2f);
+        }
+
+        /// <summary>走游戏自己的工作流程（开始、循环、结束），但位置固定，进度不会做完。</summary>
+        IEnumerator Use(string tag, Workable wk, float sec)
+        {
+            var w = d.GetComponent<WorkerBase>(); var p = d.transform.GetPosition(); float a = Now; bool stop = false;
+            w.StartWork(new WorkerBase.StartWorkInfo(wk));
+            yield return Film(tag, sec + 1f, () =>
+            {
+                if (stop) return true;
+                if (wk == null || w.GetWorkable() == null) { Say("  工作提前结束"); stop = true; }
+                else if (Now - a > sec) { w.StopWork(); stop = true; }
+                else { d.transform.SetPosition(p); if (!(wk is Diggable)) wk.WorkTimeRemaining = 1000f; w.Work(Time.deltaTime); }
+                return true;
+            });
+        }
+    }
+}

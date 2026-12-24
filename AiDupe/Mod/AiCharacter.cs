@@ -155,8 +155,11 @@ namespace AiDupe
             Newborn = id;
         }
 
-        internal static void Put(GameObject go, string id) =>
+        internal static void Put(GameObject go, string id)
+        {
             go.GetComponent<KPrefabID>().AddTag(new Tag(Prefix + id), serialize: true);
+            AiLook.Wear(go);
+        }
 
         /// <summary>AI 小人的唯一编号，普通小人返回 null。</summary>
         internal static string IdOf(Component component)

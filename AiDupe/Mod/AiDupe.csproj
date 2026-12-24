@@ -29,8 +29,11 @@
   <Target Name="DeployMod" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
     <ItemGroup>
       <ModFile Include="$(TargetPath);$(MSBuildThisFileDirectory)Mod Configs\*.yaml" />
+      <!-- 由 art/tools/pack.py 生成 -->
+      <AnimFile Include="$(MSBuildThisFileDirectory)anim\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(ModFile)" DestinationFolder="$(ModInstallDir)" />
+    <Copy SourceFiles="@(AnimFile)" DestinationFolder="$(ModInstallDir)\anim\%(RecursiveDir)" />
     <Message Importance="high" Text="AiDupe 已安装到 $(ModInstallDir)" />
   </Target>
 </Project>

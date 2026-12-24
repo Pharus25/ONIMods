@@ -78,6 +78,8 @@
 
 ## 开发
 
+AI 小人的贴图和动作怎么画、还差哪些、怎么测试，见 [art/README.md](art/README.md)。
+
 ```powershell
 cd D:\VSRepos\ONIMods\AiDupe\dsh-plugin; node --test
 ```

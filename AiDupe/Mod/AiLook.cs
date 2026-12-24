@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
+
+namespace AiDupe
+{
+    /// <summary>
+    /// AI 小人的动作。游戏载入动画时，给每个原版小人动作生成一份换成新部件的副本；
+    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）和爬梯子、滑杆（climb.py）用单独设计的。原版动作本身不变，别的小人不受影响。
+    /// </summary>
+    internal static class AiAnims
+    {
+        private const string ArtFile = "aidupe_art_kanim", MovesFile = "aidupe_moves_kanim";
+        // 原版的两个分组：小人换装用的部件，和小人共用的动作
+        private static readonly HashedString Swaps = new HashedString(-77805842), Interacts = new HashedString(-1371425853);
+        private const double SwayFrames = 45; // 尾巴大约 1.5 秒摆一次
+
+        private static readonly Dictionary<int, KAnim.Anim> Twins = new Dictionary<int, KAnim.Anim>();
+        private static KAnimFile art;
+        private static KBatchGroupData made;
+
+        /// <summary>新形象的部件；没有载入成功时是 null，AI 小人会保持原版长相。</summary>
+        internal static KAnim.Build Art => art == null || Twins.Count == 0 ? null : art.GetData().build;
+
+        internal static KAnim.Anim TwinOf(KAnim.Anim anim) => anim != null && Twins.TryGetValue(anim.index, out KAnim.Anim twin) ? twin : null;
+
+        /// <summary>模组的动画默认各自成组，小人用不了，所以移到原版小人的分组里。</summary>
+        internal static void Join(KAnimGroupFile groups)
+        {
+            art = null;
+            made = null;
+            Twins.Clear();
+            KAnimFile artFile = Take(groups, ArtFile), moves = Take(groups, MovesFile);
+            KAnimGroupFile.Group swaps = KAnimGroupFile.GetGroup(Swaps), interacts = KAnimGroupFile.GetGroup(Interacts);
+            if (artFile == null || moves == null || swaps == null || interacts == null)
+            {
+                Log.Warn("没有找到 AI 小人的贴图或动作，他会保持原版长相。");
+                return;
+            }
+            Put(swaps, artFile);
+            Put(interacts, moves);
+            art = artFile;
+        }
+
+        private static KAnimFile Take(KAnimGroupFile groups, string name)
+        {
+            List<KAnimGroupFile.Group> all = groups.GetData();
+            int at = all.FindIndex(g => g.animFiles.Count == 1 && g.animFiles[0] != null && g.animFiles[0].name == name);
+            if (at < 0) return null;
+            KAnimFile file = all[at].animFiles[0];
+            all.RemoveAt(at);
+            return file;
+        }
+
+        private static void Put(KAnimGroupFile.Group group, KAnimFile file)
+        {
+            if (group.animFiles.Contains(file)) return;
+            group.animFiles.Add(file);
+            group.animNames.Add(file.name);
+        }
+
+        /// <summary>原版动作都读完、还没写进显存时调用。</summary>
+        /// <summary>各种心情的走法里，梯子动作和普通走法的一样，共用普通的那一份设计。</summary>
+        private static bool SharedClimb(Dictionary<string, KAnim.Anim> designed, KAnim.Anim anim, out KAnim.Anim own)
+        {
+            own = null;
+            return anim.animFile.name.StartsWith("anim_loco_", StringComparison.OrdinalIgnoreCase) && anim.name.Contains("ladder")
+                && designed.TryGetValue("anim_loco_new_kanim." + anim.name, out own) && own.numFrames == anim.numFrames;
+        }
+
+        internal static void MakeTwins(KBatchGroupData data)
+        {
+            if (art == null || made == data || data.groupID != KAnimBatchManager.BATCH_HUMAN) return;
+            made = data;
+            if (data.GetSymbolIndex(new KAnimHashedString(AiPose.Head)) < 0) throw new InvalidOperationException("部件没有加入小人的分组");
+
+            float started = Time.realtimeSinceStartup;
+            var designed = new Dictionary<string, KAnim.Anim>(StringComparer.OrdinalIgnoreCase);
+            foreach (KAnim.Anim anim in data.anims)
+                if (anim.animFile.name == MovesFile) designed[anim.name] = anim;
+
+            var pose = new AiPose();
+            var from = new List<Piece>();
+            var to = new List<Piece>();
+            int count = data.anims.Count, frames = data.animFrames.Count;
+            for (int i = 0; i < count; i++)
+            {
+                KAnim.Anim anim = data.anims[i];
+                if (anim.animFile.name == MovesFile) continue;
+                if (designed.TryGetValue(anim.animFile.name + "." + anim.name, out KAnim.Anim own) || SharedClimb(designed, anim, out own)) Twins[anim.index] = Copy(data, anim, own.firstFrameIdx, own.numFrames);
+                else if (HasBody(data, anim)) Twins[anim.index] = Convert(data, anim, pose, from, to);
+            }
+            Log.Info($"AI 小人的动作准备好了：{Twins.Count} 个，其中单独设计 {designed.Count} 个，新增 {data.animFrames.Count - frames} 帧，用时 {Time.realtimeSinceStartup - started:0.0} 秒");
+        }
+
+        private static bool HasBody(KBatchGroupData data, KAnim.Anim anim)
+        {
+            for (int f = 0; f < anim.numFrames; f++)
+            {
+                KAnim.Anim.Frame frame = data.animFrames[anim.firstFrameIdx + f];
+                for (int i = 0; i < frame.numElements; i++)
+                    if (AiPose.IsBody(data.frameElements[frame.firstElementIdx + i].symbol.HashValue)) return true;
+            }
+            return false;
+        }
+
+        private static KAnim.Anim Convert(KBatchGroupData data, KAnim.Anim anim, AiPose pose, List<Piece> from, List<Piece> to)
+        {
+            (float x, float y)? bed = AiPose.BedOf(anim.animFile.name, anim.name);
+            double turns = Math.Round(anim.numFrames / SwayFrames); // 摆动的圈数是整数，循环时首尾相接
+            int first = data.animFrames.Count;
+            for (int f = 0; f < anim.numFrames; f++)
+            {
+                KAnim.Anim.Frame frame = data.animFrames[anim.firstFrameIdx + f];
+                from.Clear();
+                for (int i = 0; i < frame.numElements; i++)
+                {
+                    KAnim.Anim.FrameElement e = data.frameElements[frame.firstElementIdx + i];
+                    if (AiPose.IsHidden(anim.animFile.name, e.symbol.HashValue)) continue;
+                    Matrix2x3 t = e.transform;
+                    from.Add(new Piece { Symbol = e.symbol.HashValue, Frame = e.frame, Alpha = e.multAlpha, M = new Xf(t.m00, t.m10, t.m01, t.m11, t.m02, t.m12) });
+                }
+                pose.Convert(from, bed, 2 * Math.PI * turns * f / anim.numFrames, to);
+                frame.firstElementIdx = data.frameElements.Count;
+                frame.numElements = to.Count;
+                data.animFrames.Add(frame);
+                foreach (Piece piece in to)
+                {
+                    var e = new KAnim.Anim.FrameElement { symbol = new KAnimHashedString(piece.Symbol), frame = piece.Frame, multAlpha = piece.Alpha };
+                    e.transform.m00 = piece.M.A; e.transform.m10 = piece.M.B;
+                    e.transform.m01 = piece.M.C; e.transform.m11 = piece.M.D;
+                    e.transform.m02 = piece.M.X; e.transform.m12 = piece.M.Y;
+                    data.frameElements.Add(e);
+                }
+            }
+            return Copy(data, anim, first, anim.numFrames);
+        }
+
+        /// <summary>名字和编号照抄原版，音效和动作事件才会照常触发。</summary>
+        private static KAnim.Anim Copy(KBatchGroupData data, KAnim.Anim anim, int firstFrame, int numFrames)
+        {
+            var twin = new KAnim.Anim(anim.animFile, data.anims.Count)
+            {
+                name = anim.name, id = anim.id, hash = anim.hash, rootSymbol = anim.rootSymbol, frameRate = anim.frameRate,
+                firstFrameIdx = firstFrame, numFrames = numFrames, totalTime = numFrames / anim.frameRate,
+                scaledBoundingRadius = Math.Max(anim.scaledBoundingRadius, 2.5f), unScaledSize = anim.unScaledSize
+            };
+            data.AddAnim(twin);
+            return twin;
+        }
+    }
+
+    /// <summary>
+    /// 挂在 AI 小人（和他的头像）身上，让他用自己的部件和动作。只在运行时生效，不写进存档。
+    /// 穿太空服时换回原版画面，因为衣服和头盔是照原版身体画的。
+    /// </summary>
+    internal sealed class AiLook : MonoBehaviour
+    {
+        // 部件里的帧号：眼睛 1 睁开 2 闭上 4 紧闭；嘴 1 开心 2 咀嚼 4 难过 5 平
+        private const int Open = 1, Closed = 2, Squeezed = 4, Smile = 1, Frown = 4, Flat = 5;
+        private const float TalkSpeed = 7, InFront = -0.1f;
+
+        private static readonly Dictionary<HashedString, (int eyes, int mouth)> Faces = new Dictionary<HashedString, (int, int)>
+        {
+            { "Angry", (Open, Frown) }, { "Suffocate", (Squeezed, Frown) }, { "Uncomfortable", (Open, Frown) }, { "Hungry", (Open, Flat) },
+            { "Tired", (Open, Flat) }, { "Cold", (Squeezed, Frown) }, { "Hot", (Open, Frown) }, { "Sick", (Open, Frown) },
+            { "SickSpores", (Open, Frown) }, { "SickFierySkin", (Open, Frown) }, { "SickCold", (Open, Frown) }, { "Pollen", (Squeezed, Frown) },
+            { "Zombie", (Open, Flat) }, { "Determined", (Open, Flat) }, { "Radiation1", (Open, Flat) }, { "Radiation2", (Open, Frown) },
+            { "Radiation3", (Open, Frown) }, { "Radiation4", (Squeezed, Frown) }
+        };
+
+        private KBatchedAnimController controller;
+        private SymbolOverrideController overrides;
+        private MinionIdentity identity;
+        private Transform heldFood;
+        private float foodDepth;
+
+        /// <summary>给小人或头像穿上新形象；身上没有动画的物体（例如存在火箭里的乘员）不处理。</summary>
+        internal static void Wear(GameObject go)
+        {
+            if (AiAnims.Art == null || go == null || go.GetComponent<KBatchedAnimController>() == null || go.GetComponent<SymbolOverrideController>() == null) return;
+            AiLook look = go.GetComponent<AiLook>();
+            if (look == null) look = go.AddComponent<AiLook>();
+            look.enabled = true;
+            look.Dress();
+        }
+
+        private void Dress()
+        {
+            controller = GetComponent<KBatchedAnimController>();
+            overrides = GetComponent<SymbolOverrideController>();
+            identity = GetComponent<MinionIdentity>();
+            foreach (KAnim.Build.Symbol symbol in AiAnims.Art.symbols) overrides.AddSymbolOverride(symbol.hash, symbol);
+            Replay();
+        }
+
+        /// <summary>同一个头像会轮流显示不同的小人，轮到别人之前先换回原版画面。</summary>
+        internal static void TakeOff(KBatchedAnimController portrait)
+        {
+            if (portrait == null || !portrait.TryGetComponent(out AiLook look) || !look.enabled) return;
+            look.enabled = false;
+            look.Replay();
+        }
+
+        /// <summary>循环动作不会自己重新开始，换形象后要重放一次才会换成对应的那一份。</summary>
+        private void Replay()
+        {
+            if (controller.GetCurrentAnim() != null && controller.PlayMode == KAnim.PlayMode.Loop) controller.Play(controller.currentAnim, KAnim.PlayMode.Loop);
+        }
+
+        /// <summary>这个动作该换成哪一份；不用换时返回 null。</summary>
+        internal KAnim.Anim Choose(KAnim.Anim anim) => IsWorn ? AiAnims.TwinOf(anim) : null;
+
+        /// <summary>现在是否显示新形象（穿着太空服时不显示）。</summary>
+        internal bool IsWorn => enabled && !InSuit();
+
+        private bool InSuit()
+        {
+            if (identity == null || identity.assignableProxy == null || identity.assignableProxy.Get() == null) return false;
+            Equipment equipment = identity.GetEquipment();
+            return equipment != null && equipment.IsSlotOccupied(Db.Get().AssignableSlots.Suit);
+        }
+
+        /// <summary>吃饭时把食物移到身前，吃完或者中断时放回去。</summary>
+        internal void HoldFood(Transform food)
+        {
+            if (!IsWorn || food.parent != transform || heldFood == food) return;
+            heldFood = food;
+            foodDepth = food.localPosition.z;
+            SetDepth(food, InFront);
+        }
+
+        internal void PutFoodBack(Transform food)
+        {
+            if (heldFood == food && food.parent == transform) SetDepth(food, foodDepth);
+            heldFood = null;
+        }
+
+        private static void SetDepth(Transform item, float z) => item.localPosition = new Vector3(item.localPosition.x, item.localPosition.y, z);
+
+        /// <summary>按当前的心情、眨眼和说话换眼睛和嘴。</summary>
+        internal void DrawFace(HashedString expression, bool blinking, bool talking)
+        {
+            if (!enabled || controller == null || AiAnims.Art == null) return;
+            if (!Faces.TryGetValue(expression, out (int eyes, int mouth) face)) face = (Open, Smile);
+            if (blinking) face.eyes = Closed;
+            if (talking) face.mouth = (int)(Time.time * TalkSpeed) % 2 == 0 ? Smile : Flat;
+            Show(AiPose.Eyes, face.eyes);
+            Show(AiPose.Mouth, face.mouth);
+        }
+
+        /// <summary>动作里的第 0 帧眼睛和嘴由表情决定，这里换成指定的那一帧。</summary>
+        private void Show(int symbol, int frame)
+        {
+            KAnim.Build.Symbol target = KAnimBatchManager.Instance().GetBatchGroupData(controller.batchGroupID).GetSymbol(new KAnimHashedString(symbol));
+            KAnim.Build.Symbol source = AiAnims.Art.GetSymbol(new KAnimHashedString(symbol));
+            if (target == null || source == null) return;
+            KAnim.Build.SymbolFrameInstance instance = KAnimBatchManager.Instance().GetBatchGroupData(source.build.batchTag).GetSymbolFrameInstance(source.firstFrameIdx + frame);
+            instance.buildImageIdx = overrides.GetAtlasIdx(source.build.GetTexture(0));
+            controller.SetSymbolOverride(target.firstFrameIdx, ref instance);
+        }
+    }
+
+    public static class LookPatches
+    {
+        [HarmonyPatch(typeof(KAnimGroupFile), "Load")]
+        public static class KAnimGroupFile_Load
+        {
+            public static void Prefix(KAnimGroupFile __instance)
+            {
+                try { AiAnims.Join(__instance); }
+                catch (Exception e) { Log.Warn("无法载入 AI 小人的形象：" + e); }
+            }
+        }
+
+        [HarmonyPatch(typeof(KGlobalAnimParser), nameof(KGlobalAnimParser.PostParse))]
+        public static class KGlobalAnimParser_PostParse
+        {
+            public static void Prefix(KBatchGroupData data)
+            {
+                try { AiAnims.MakeTwins(data); }
+                catch (Exception e) { Log.Warn("无法生成 AI 小人的动作：" + e); }
+            }
+        }
+
+        /// <summary>播放动作时，AI 小人换成自己的那一份。</summary>
+        [HarmonyPatch(typeof(KBatchedAnimController), nameof(KBatchedAnimController.GetAnim), typeof(int))]
+        public static class KBatchedAnimController_GetAnim
+        {
+            public static void Postfix(KBatchedAnimController __instance, ref KAnim.Anim __result)
+            {
+                if (__instance.TryGetComponent(out AiLook look)) __result = look.Choose(__result) ?? __result;
+            }
+        }
+
+        [HarmonyPatch(typeof(MinionIdentity), "OnSpawn")]
+        public static class MinionIdentity_OnSpawn
+        {
+            public static void Postfix(MinionIdentity __instance)
+            {
+                if (AiMark.IdOf(__instance) != null) AiLook.Wear(__instance.gameObject);
+            }
+        }
+
+        [HarmonyPatch(typeof(FaceGraph), nameof(FaceGraph.ApplyShape), new Type[0])]
+        public static class FaceGraph_ApplyShape
+        {
+            public static void Postfix(FaceGraph __instance, BlinkMonitor.Instance ___m_blinkMonitor, SpeechMonitor.Instance ___m_speechMonitor)
+            {
+                if (!__instance.TryGetComponent(out AiLook look)) return;
+                look.DrawFace(__instance.currentExpression == null ? HashedString.Invalid : __instance.currentExpression.face.hash,
+                    !___m_blinkMonitor.IsNullOrStopped() && ___m_blinkMonitor.IsBlinking(),
+                    !___m_speechMonitor.IsNullOrStopped() && ___m_speechMonitor.IsPlayingSpeech());
+            }
+        }
+
+        /// <summary>游戏把手里的东西画在小人身后；AI 小人吃饭时把食物捧在胸前，所以移到身前。</summary>
+        [HarmonyPatch(typeof(Edible), "OnStartWork")]
+        public static class Edible_OnStartWork
+        {
+            public static void Postfix(Edible __instance, WorkerBase worker)
+            {
+                if (worker != null && worker.TryGetComponent(out AiLook look)) look.HoldFood(__instance.transform);
+            }
+        }
+
+        /// <summary>没吃完的食物放回原来的图层。</summary>
+        [HarmonyPatch(typeof(Edible), "OnStopWork")]
+        public static class Edible_OnStopWork
+        {
+            public static void Postfix(Edible __instance, WorkerBase worker)
+            {
+                if (__instance != null && worker != null && worker.TryGetComponent(out AiLook look)) look.PutFoodBack(__instance.transform);
+            }
+        }
+
+        /// <summary>界面上的头像。</summary>
+        [HarmonyPatch(typeof(CrewPortrait), nameof(CrewPortrait.SetPortraitData))]
+        public static class CrewPortrait_SetPortraitData
+        {
+            public static void Prefix(KBatchedAnimController controller) => AiLook.TakeOff(controller);
+
+            public static void Postfix(IAssignableIdentity identityObject, KBatchedAnimController controller)
+            {
+                if (controller != null && IsAi(identityObject)) AiLook.Wear(controller.gameObject);
+            }
+        }
+
+        /// <summary>技能界面左上角的全身像。</summary>
+        [HarmonyPatch(typeof(FullBodyUIMinionWidget), nameof(FullBodyUIMinionWidget.SetPortraitAnimator))]
+        public static class FullBodyUIMinionWidget_SetPortraitAnimator
+        {
+            public static void Prefix(FullBodyUIMinionWidget __instance) => AiLook.TakeOff(__instance.animController);
+
+            public static void Postfix(FullBodyUIMinionWidget __instance, IAssignableIdentity assignableIdentity)
+            {
+                if (__instance.animController != null && IsAi(assignableIdentity)) AiLook.Wear(__instance.animController.gameObject);
+            }
+        }
+
+        private static bool IsAi(IAssignableIdentity who)
+        {
+            if (who is MinionAssignablesProxy proxy) return AiMark.IdOf(proxy.target as Component) != null;
+            return who is Component component && component != null && AiMark.IdOf(component) != null;
+        }
+    }
+}
