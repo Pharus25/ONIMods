@@ -3,11 +3,13 @@ import functools, os, struct, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-import climb, daily, jump, motion, work
+import climb, daily, jump, life, moods, motion, operate, work
 from dupe import PARTS, part
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Mod', 'anim')
 RES, PAD, WIDE = 2.0, 4, 2048  # 每单位像素、部件间距、图集宽度
+SHADE = .85  # 游戏的光照会提亮所有小人，她的脸和围裙本来就近白，不压暗会发白
+PORTRAIT = 1.  # 界面没有光照，头像用原色
 
 
 @functools.lru_cache(None)
@@ -24,6 +26,11 @@ def table(names): return struct.pack('<i', len(names)) + b''.join(struct.pack('<
 def bleed(im):
     """透明处填上旁边的颜色，缩放时边缘不会发灰。"""
     a = np.asarray(im).copy(); _, i = ndi.distance_transform_edt(a[..., 3] < 8, return_indices=True); a[..., :3] = a[..., :3][tuple(i)]; return Image.fromarray(a)
+
+
+def shade(im, k):
+    """只压暗颜色，透明度不变。"""
+    a = np.asarray(im).copy(); a[..., :3] = np.rint(a[..., :3] * k); return Image.fromarray(a)
 
 
 def atlas():
@@ -71,8 +78,15 @@ def save(name, **files):
         else: open(p, 'wb').write(v)
 
 
-if __name__ == '__main__':
+def art():
+    """贴图存两份：aidupe_art 是游戏里的她，aidupe_portrait 是界面上的头像，只有亮度不同。"""
     sheet, uv = atlas()
-    save('aidupe_art', png=sheet, build=build('aidupe_art', uv), anim=anim([('art', 30, [[dict(sym='aidupe_head', frame=0, abgr=(1, 1, 1, 1), m=(1, 0, 0, 1, 0, 0))]])]))
-    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips()}.items()]; save('aidupe_moves', anim=anim(clips))
+    for name, k in (('aidupe_art', SHADE), ('aidupe_portrait', PORTRAIT)):
+        save(name, png=shade(sheet, k), build=build(name, uv), anim=anim([('art', 30, [[dict(sym='aidupe_head', frame=0, abgr=(1, 1, 1, 1), m=(1, 0, 0, 1, 0, 0))]])]))
+    return sheet, uv
+
+
+if __name__ == '__main__':
+    sheet, uv = art()
+    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips(), **operate.clips(), **moods.clips(), **life.clips()}.items()]; save('aidupe_moves', anim=anim(clips))
     print('图集', sheet.size, '部件', len(uv), '动作', len(clips), '帧', sum(len(c[2]) for c in clips))

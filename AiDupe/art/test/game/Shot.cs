@@ -115,8 +115,8 @@ namespace AiDupeShot
         {
             switch (s[0])
             {
-                case "clear":  // clear x0 x1 y0 y1：挖空一片
-                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (Grid.Solid[c] && !Grid.Foundation[c]) SimMessages.Dig(c); }
+                case "clear":  // clear x0 x1 y0 y1：挖空一片，没探明的也照亮
+                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); Grid.Reveal(c); if (Grid.Solid[c] && !Grid.Foundation[c]) SimMessages.Dig(c); }
                     yield return Wait(.5f); break;
                 case "column":  // column Ladder x y0 y1：挖空后造一列梯子（Ladder）或滑杆（FirePole）
                     var def = Assets.GetBuildingDef(s[1]);
@@ -124,6 +124,27 @@ namespace AiDupeShot
                     yield return Wait(.5f);
                     for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, int.Parse(s[2]), y); if (!Grid.Foundation[c]) def.Build(c, Orientation.Neutral, null, def.DefaultElements(), 293f, false); }
                     yield return Wait(1f); d.transform.SetPosition(at); nav.SetCurrentNavType(NavType.Floor); break;
+                case "beside":  // beside x：让别的小人站到旁边（从 x 起每隔 2 格一个），比较颜色和大小
+                    int bx = int.Parse(s[1]);
+                    foreach (var m in Components.LiveMinionIdentities.Items)
+                    {
+                        var mk = m.GetComponent<KBatchedAnimController>();
+                        if (m == d) continue;
+                        m.transform.SetPosition(Grid.CellToPosCBC(Grid.OffsetCell(home, bx, 0), Grid.SceneLayer.Move)); m.GetComponent<Navigator>().SetCurrentNavType(NavType.Floor); bx += 2;
+                        mk.Play("idle_default", KAnim.PlayMode.Loop);
+                    }
+                    break;
+                case "ui":  // ui 标签：打开优先级和技能界面，各截一张看头像和全身像
+                    DebugHandler.ToggleScreenshotMode(); foreach (var u in FindObjectsOfType<KCanvasScaler>()) u.SetUserScale(.6f);  // 缩小界面，不然左边的头像在画面外
+                    yield return Wait(.5f); ManagementMenu.Instance.TogglePriorities(); yield return Wait(1.5f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/{s[1]}_000.png"); yield return Wait(.5f);
+                    ManagementMenu.Instance.CloseAll(); ManagementMenu.Instance.OpenSkills(d); yield return Wait(1.5f);
+                    for (int i = 1; i <= 8; i++)  // 多拍几张，看眨眼
+                    {
+                        foreach (var u in FindObjectsOfType<FullBodyUIMinionWidget>()) { var an = u.animController.GetCurrentAnim(); Say($"  全身像 {i} {an.animFile.name}.{an.name} 第 {u.animController.currentFrame} 帧"); }
+                        ScreenCapture.CaptureScreenshot($"{cfg[1]}/{s[1]}_{i:000}.png"); yield return Wait(.4f);
+                    }
+                    ManagementMenu.Instance.CloseAll(); DebugHandler.ToggleScreenshotMode(); yield return Wait(.5f); break;
+                case "tint": k.TintColour = new Color(F(s[1]), F(s[2]), F(s[3])); break;  // tint r g b：在现在的颜色上再染暗，试颜色用
                 case "tile":  // tile x0 x1 y0 y1：铺一片砖，用来搭平台
                     var brick = Assets.GetBuildingDef("Tile");
                     for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (!Grid.Solid[c]) brick.Build(c, Orientation.Neutral, null, brick.DefaultElements(), 293f, false); }
@@ -133,7 +154,7 @@ namespace AiDupeShot
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
                 case "wait": yield return Film(s[1], F(s[2]), null); break;  // wait 标签 秒
                 case "clip": yield return Clip(s[1], Assets.GetAnim(s[2] + "_kanim"), s[3], F(s[4])); break;  // clip 标签 anim_文件 动作 秒：摆拍，循环播放
-                case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作
+                case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作；一台机器有几种工作时写成 建筑编号:工作的类名
                 case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
                 default: Say("FAIL 不认识的步骤 " + s[0]); break;
             }
@@ -156,7 +177,7 @@ namespace AiDupeShot
                 float next = Now + .05f;
                 while (Now < next) { if (each != null && !each()) break; yield return null; }
             }
-            Say($"  {tag} 共 {n} 张");
+            Say($"  {tag} 共 {n} 张，光照 {Grid.LightIntensity[Grid.PosToCell(d)]} 勒克斯");
         }
 
         IEnumerator Go(string tag, int c)
@@ -194,6 +215,7 @@ namespace AiDupeShot
 
         IEnumerator Work(string tag, string id, float sec)
         {
+            string kind = null; if (id.Contains(":")) { var q = id.Split(':'); id = q[0]; kind = q[1]; }
             var def = Assets.GetBuildingDef(id); GameObject g = null; string why = "";
             if (def == null) { Say("FAIL 没有这种建筑 " + id); yield break; }
             for (int r = 0; r <= 12 && g == null; r++) foreach (int s in new[] { 1, -1 })
@@ -204,7 +226,7 @@ namespace AiDupeShot
             }
             if (g == null) { Say("FAIL 附近放不下 " + id + "：" + why); yield break; }
             yield return Wait(.6f);
-            var wk = g.GetComponents<Workable>().FirstOrDefault(w => w.overrideAnims != null && w.overrideAnims.Any(f => f != null && f.name.StartsWith("anim_interacts")));
+            var wk = g.GetComponents<Workable>().FirstOrDefault(w => kind != null ? w.GetType().Name == kind : w.overrideAnims != null && w.overrideAnims.Any(f => f != null && f.name.StartsWith("anim_interacts")));
             if (wk == null) { Say("FAIL 这台机器上找不到带动作的工作：" + string.Join(",", g.GetComponents<Workable>().Select(w => w.GetType().Name))); yield break; }
             d.transform.SetPosition(Grid.CellToPosCBC(Grid.PosToCell(g), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); Say("  " + wk.GetType().Name);
             yield return Use(tag, wk, sec);
@@ -237,8 +259,8 @@ namespace AiDupeShot
         /// <summary>走游戏自己的工作流程（开始、循环、结束），但位置固定，进度不会做完。</summary>
         IEnumerator Use(string tag, Workable wk, float sec)
         {
-            var w = d.GetComponent<WorkerBase>(); var p = d.transform.GetPosition(); float a = Now; bool stop = false;
-            w.StartWork(new WorkerBase.StartWorkInfo(wk));
+            var w = d.GetComponent<WorkerBase>(); float a = Now; bool stop = false;
+            w.StartWork(new WorkerBase.StartWorkInfo(wk)); var p = d.transform.GetPosition();  // 开始工作时游戏会给她换前后层次，所以要在这之后记位置
             yield return Film(tag, sec + 1f, () =>
             {
                 if (stop) return true;

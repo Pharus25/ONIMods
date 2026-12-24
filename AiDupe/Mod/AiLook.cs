@@ -7,31 +7,34 @@ namespace AiDupe
 {
     /// <summary>
     /// AI 小人的动作。游戏载入动画时，给每个原版小人动作生成一份换成新部件的副本；
-    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）、爬梯子、滑杆（climb.py）和跳跃、掉落（jump.py）用单独设计的。原版动作本身不变，别的小人不受影响。
+    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）、爬梯子、滑杆（climb.py）、跳跃、掉落（jump.py）、操作机器（operate.py）、各种状态的待机和走跑（moods.py）、日常互动（life.py）用单独设计的。原版动作本身不变，别的小人不受影响。
     /// </summary>
     internal static class AiAnims
     {
-        private const string ArtFile = "aidupe_art_kanim", MovesFile = "aidupe_moves_kanim";
+        private const string ArtFile = "aidupe_art_kanim", PortraitFile = "aidupe_portrait_kanim", MovesFile = "aidupe_moves_kanim";
         // 原版的两个分组：小人换装用的部件，和小人共用的动作
         private static readonly HashedString Swaps = new HashedString(-77805842), Interacts = new HashedString(-1371425853);
         private const double SwayFrames = 45; // 尾巴大约 1.5 秒摆一次
 
         private static readonly Dictionary<int, KAnim.Anim> Twins = new Dictionary<int, KAnim.Anim>();
-        private static KAnimFile art;
+        private static KAnimFile art, portrait;
         private static KBatchGroupData made;
 
         /// <summary>新形象的部件；没有载入成功时是 null，AI 小人会保持原版长相。</summary>
         internal static KAnim.Build Art => art == null || Twins.Count == 0 ? null : art.GetData().build;
+
+        /// <summary>界面没有光照，头像用没压暗的那一份贴图。</summary>
+        internal static KAnim.Build PortraitArt => Art == null || portrait == null ? Art : portrait.GetData().build;
 
         internal static KAnim.Anim TwinOf(KAnim.Anim anim) => anim != null && Twins.TryGetValue(anim.index, out KAnim.Anim twin) ? twin : null;
 
         /// <summary>模组的动画默认各自成组，小人用不了，所以移到原版小人的分组里。</summary>
         internal static void Join(KAnimGroupFile groups)
         {
-            art = null;
+            art = portrait = null;
             made = null;
             Twins.Clear();
-            KAnimFile artFile = Take(groups, ArtFile), moves = Take(groups, MovesFile);
+            KAnimFile artFile = Take(groups, ArtFile), portraitFile = Take(groups, PortraitFile), moves = Take(groups, MovesFile);
             KAnimGroupFile.Group swaps = KAnimGroupFile.GetGroup(Swaps), interacts = KAnimGroupFile.GetGroup(Interacts);
             if (artFile == null || moves == null || swaps == null || interacts == null)
             {
@@ -41,6 +44,9 @@ namespace AiDupe
             Put(swaps, artFile);
             Put(interacts, moves);
             art = artFile;
+            if (portraitFile == null) return;
+            Put(swaps, portraitFile); // 部件名字相同，要排在 artFile 后面
+            portrait = portraitFile;
         }
 
         private static KAnimFile Take(KAnimGroupFile groups, string name)
@@ -183,6 +189,7 @@ namespace AiDupe
         private KBatchedAnimController controller;
         private SymbolOverrideController overrides;
         private MinionIdentity identity;
+        private KAnim.Build build;
         private Transform heldFood;
         private float foodDepth;
 
@@ -201,7 +208,8 @@ namespace AiDupe
             controller = GetComponent<KBatchedAnimController>();
             overrides = GetComponent<SymbolOverrideController>();
             identity = GetComponent<MinionIdentity>();
-            foreach (KAnim.Build.Symbol symbol in AiAnims.Art.symbols) overrides.AddSymbolOverride(symbol.hash, symbol);
+            build = identity == null ? AiAnims.PortraitArt : AiAnims.Art;
+            foreach (KAnim.Build.Symbol symbol in build.symbols) overrides.AddSymbolOverride(symbol.hash, symbol);
             Replay();
         }
 
@@ -252,7 +260,7 @@ namespace AiDupe
         /// <summary>按当前的心情、眨眼和说话换眼睛和嘴。</summary>
         internal void DrawFace(HashedString expression, bool blinking, bool talking)
         {
-            if (!enabled || controller == null || AiAnims.Art == null) return;
+            if (!enabled || controller == null || build == null) return;
             if (!Faces.TryGetValue(expression, out (int eyes, int mouth) face)) face = (Open, Smile);
             if (blinking) face.eyes = Closed;
             if (talking) face.mouth = (int)(Time.time * TalkSpeed) % 2 == 0 ? Smile : Flat;
@@ -264,7 +272,7 @@ namespace AiDupe
         private void Show(int symbol, int frame)
         {
             KAnim.Build.Symbol target = KAnimBatchManager.Instance().GetBatchGroupData(controller.batchGroupID).GetSymbol(new KAnimHashedString(symbol));
-            KAnim.Build.Symbol source = AiAnims.Art.GetSymbol(new KAnimHashedString(symbol));
+            KAnim.Build.Symbol source = build.GetSymbol(new KAnimHashedString(symbol));
             if (target == null || source == null) return;
             KAnim.Build.SymbolFrameInstance instance = KAnimBatchManager.Instance().GetBatchGroupData(source.build.batchTag).GetSymbolFrameInstance(source.firstFrameIdx + frame);
             instance.buildImageIdx = overrides.GetAtlasIdx(source.build.GetTexture(0));

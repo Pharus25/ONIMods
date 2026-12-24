@@ -9,14 +9,14 @@ import design as art
 PARTS = dict(
     aidupe_head=[lambda: art.head('front'), lambda: art.head('side'), lambda: art.head('back'), lambda: art.head('sleep'), lambda: art.head('lie')],
     aidupe_ahoge=[art.ahoge], aidupe_ear=[lambda: art.ear(False), lambda: art.ear(True)],
-    aidupe_eyes=[lambda: art.eyes('open')] * 2 + [lambda: art.eyes('closed'), lambda: art.eyes('x'), lambda: art.eyes('squeeze'), lambda: art.eyes('glad'), lambda: art.eyes('drowsy')],
-    aidupe_mouth=[lambda: art.mouth('happy')] * 2 + [lambda: art.mouth('chew'), lambda: art.mouth('sleep'), lambda: art.mouth('frown'), lambda: art.mouth('flat'), lambda: art.mouth('ah'), lambda: art.mouth('full'), lambda: art.mouth('content')],
+    aidupe_eyes=[lambda: art.eyes('open')] * 2 + [lambda: art.eyes('closed'), lambda: art.eyes('x'), lambda: art.eyes('squeeze'), lambda: art.eyes('glad'), lambda: art.eyes('drowsy')] + [functools.partial(art.eyes, k) for k in ('fierce', 'star', 'teary', 'dizzy')],
+    aidupe_mouth=[lambda: art.mouth('happy')] * 2 + [lambda: art.mouth('chew'), lambda: art.mouth('sleep'), lambda: art.mouth('frown'), lambda: art.mouth('flat'), lambda: art.mouth('ah'), lambda: art.mouth('full'), lambda: art.mouth('content')] + [functools.partial(art.mouth, k) for k in ('scream', 'teeth', 'wavy', 'yum', 'whistle')],
     aidupe_hair=[lambda: art.hair('front', 1.), lambda: art.hair('front', .75), lambda: art.hair('front', .5), lambda: art.hair('back', .55), lambda: art.hair('lie')],
     aidupe_tail=[lambda: art.tail(False), lambda: art.tail(True)],
     aidupe_torso=[lambda: art.torso(0, False), lambda: art.torso(0, True)],
     aidupe_skirt=[lambda: art.skirt(False, .9), lambda: art.skirt(False, .9, .62), lambda: art.skirt(True, .9, .88), lambda: art.skirt(False, .56)],
     aidupe_sleeve=[lambda: art.sleeve(1), lambda: art.sleeve(3), art.forearm], aidupe_cuff=[lambda: art.lower(0)], aidupe_hand=[functools.partial(art.hand, k) for k in ('fist', 'relax', 'open', 'flat', 'side', 'point', 'thumb')],
-    aidupe_bubble=[art.bubble], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)])
+    aidupe_bubble=[art.bubble], aidupe_fx=[functools.partial(art.effect, k) for k in ('sweat', 'tear', 'puff', 'note', 'anger', 'heart')], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)])
 HAIR = (1., .75, .5, .55)
 EYES = {0: 0, 8: 2, 12: 2, 21: 2, 25: 2, 37: 2, 42: 2, 9: 3, 38: 3, 18: 4, 20: 4, 32: 4, 39: 4}
 MOUTH = {0: 0, 5: 2, 7: 2, 12: 2, 14: 2, 15: 2, 16: 2, 26: 2, 44: 2, 45: 2, 46: 2, 47: 2, 48: 2, 9: 3, 17: 3, 35: 3, 40: 3, 54: 3, 1: 4, 2: 4, 4: 4, 6: 4, 13: 4, 20: 4, 21: 4, 24: 4, 25: 4, 27: 4, 49: 4, 51: 4, 10: 5, 19: 5, 30: 5, 31: 5, 36: 5}

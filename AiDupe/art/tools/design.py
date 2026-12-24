@@ -208,9 +208,28 @@ def eyes(kind, side=False):
             ys, xs = np.where((a[..., 3] > 40) & side); x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max(); y = y0 + (y1 - y0) * .5; a[:int(y), side, 3] = 0; t = np.linspace(0, 1, 40)
             for u in t: X = x0 + 3 + (x1 - x0 - 6) * u; Y = y - 9 * np.sin(np.pi * u) + 9 * ((1 - u if side is half else u) - .4); R = 4.6 + 1.6 * np.sin(np.pi * u); d.ellipse((X - R, Y - R, X + R, Y + R), fill=(52, 28, 38, 255))
         o = Image.fromarray(a); o.alpha_composite(q); return o, cx, cy, w, h
+    if kind in ('fierce', 'teary', 'star'):  # 在睁开的眼睛上改：皱眉压低上眼皮；八字眉、眼角含泪；眼睛里亮晶晶
+        im, cx, cy, w, h = eyes('open'); W, H = im.size; P = 24; o = Image.new('RGBA', (W + 2 * P, H + 2 * P)); o.paste(im, (P, P)); d = ImageDraw.Draw(o); half = np.arange(o.width) < o.width / 2; ink = (52, 28, 38, 255); A = np.asarray(o)[..., 3] > 40
+        def stroke(pts, r):
+            c = curve(pts, step=.8); n = len(c)
+            for i, (X, Y) in enumerate(c): R = r * (.55 + .45 * np.sin(np.pi * min(1, i / n + .12))); d.ellipse((X - R, Y - R, X + R, Y + R), fill=ink)
+        for near in (True, False):
+            ys, xs = np.where(A & (half if near else ~half)); x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max(); X = lambda u: (x0 + (x1 - x0) * u) if near else (x1 - (x1 - x0) * u); Y = lambda v: y0 + (y1 - y0) * v  # u 从外眼角 0 到内眼角 1
+            if kind == 'fierce':
+                cutoff = [(X(-.3), Y(-.4)), (X(1.3), Y(-.4)), (X(1.3), Y(.42)), (X(-.3), Y(.04))]; m = Image.new('L', o.size); ImageDraw.Draw(m).polygon(cutoff, fill=255); b = np.asarray(o).copy(); b[np.asarray(m) > 0, 3] = 0; o = Image.fromarray(b); d = ImageDraw.Draw(o)
+                stroke([(X(-.1), Y(.04)), (X(.5), Y(.14)), (X(1.12), Y(.42))], 6.5); stroke([(X(.12), Y(-.26)), (X(1.14), Y(.1))], 5.6)
+            elif kind == 'teary':
+                stroke([(X(.1), Y(-.12)), (X(.55), Y(-.26)), (X(1.), Y(-.36))], 5.4)
+                q = [(X(u), Y(v)) for u, v in ((.02, .74), (.25, .72), (.5, .82), (.75, .72), (.98, .74), (.88, .98), (.5, 1.06), (.12, .98))]; e = Image.new('RGBA', o.size); ImageDraw.Draw(e).polygon([tuple(z) for z in curve(q, True)], fill=(186, 226, 252, 235), outline=(86, 140, 200, 255)); o.alpha_composite(e); d = ImageDraw.Draw(o); d.ellipse((X(.3) - 4, Y(.88) - 4, X(.3) + 4, Y(.88) + 4), fill=(255, 255, 255, 255))
+            else:
+                for u, v, r in ((.44, .42, 25), (.76, .82, 12)):
+                    d.polygon([(X(u) + np.cos(k * np.pi / 4) * r * (1 if k % 2 == 0 else .36), Y(v) + np.sin(k * np.pi / 4) * r * 1.2 * (1 if k % 2 == 0 else .36)) for k in range(8)], fill=(255, 255, 255, 255))
+        return o, cx, cy, w * o.width / W, h * o.height / H
     p = Part(-90, -110, 110, 20, 8)
     for x, y, s in ((-28, -29, -1), (35, -24, 1)):
         L = lambda pts, w=5: p.line([(x + a * s, y + b) for a, b in pts], w, (52, 28, 38))
+        if kind == 'dizzy':  # 转圈眼
+            t = np.linspace(0, 1, 26); p.dot(x, y - 2, 16, 18, (255, 255, 255)); L([(1.5 + 13 * q * np.cos(q * 4.4 * np.pi), -2 + 14 * q * np.sin(q * 4.4 * np.pi)) for q in t], 3.6); L([(15.5 * np.cos(q * 2 * np.pi), -2 + 17.5 * np.sin(q * 2 * np.pi)) for q in t], 3.6); continue
         if kind == 'x': L([(-10, -9), (10, 9)]); L([(10, -9), (-10, 9)]); continue
         if kind == 'squeeze': L([(12, -9), (-8, 0)]); L([(-8, 0), (12, 8)]); continue
         if kind == 'glad': L([(-15, 6), (-8, -5), (0, -8), (9, -4), (16, 6)], 5.6); continue
@@ -227,6 +246,14 @@ def mouth(kind, side=False):
     elif kind == 'ah': p.shape([(-7, -9), (0, -12), (9, -10), (13, -2), (9, 8), (1, 11), (-7, 7), (-10, -1)], (150, 52, 66), 3, zones=[([(-8, 5), (0, 1), (9, 4), (12, 14, 'c'), (-10, 14, 'c')], (246, 132, 140))], color=(96, 34, 44))
     elif kind == 'full':  # 腮帮子塞得鼓鼓的
         L([(-5, 1), (0, -2), (4, 1), (9, -2)]); L([(-19, -6), (-23, 1), (-19, 7)], 2.6); L([(24, -9), (28, -2), (24, 5)], 2.6)
+    elif kind == 'scream':  # 放声大喊
+        p.shape([(-12, -13), (0, -17), (14, -14), (18, -3), (13, 8), (1, 12), (-11, 8), (-16, -3)], (150, 52, 66), 3.2, zones=[([(-16, 6), (0, -1), (16, 5), (20, 20, 'c'), (-20, 20, 'c')], (246, 132, 140)), ([(-14, -20, 'c'), (16, -20, 'c'), (13, -11, 'c'), (-11, -10, 'c')], (255, 255, 255))], color=(96, 34, 44))
+    elif kind == 'teeth':  # 咬紧牙
+        p.shape([(-13, -7), (0, -9), (14, -8), (16, 0), (13, 7), (0, 8), (-12, 7), (-15, 0)], (255, 255, 255), 3, lines=[([(-14, 0), (15, -1)], 2, (96, 34, 44))] + [([(q, -9), (q, 8)], 1.9, (96, 34, 44)) for q in (-7, 0, 7)], color=(96, 34, 44))
+    elif kind == 'wavy': L([(-14, 1), (-9, -4), (-4, 2), (1, -4), (6, 2), (11, -4), (15, 1)])
+    elif kind == 'yum':  # 舔嘴唇
+        L([(-9, -4), (-3, 1), (4, 1), (11, -6)]); p.shape([(1, 1, 'c'), (4, 1), (9, -3, 'c'), (11, 4), (7, 8), (2, 6)], (246, 132, 140), 2.6, color=(96, 34, 44))
+    elif kind == 'whistle': p.shape([(-4, -3), (0, -5), (4, -3), (4, 2), (0, 4), (-4, 2)], (150, 52, 66), 3, color=(96, 34, 44)); L([(10, -6), (13, -1), (10, 4)], 2.4)
     elif kind == 'content': L([(-7, -2), (-2, 3), (4, 3), (9, -3)])
     elif kind == 'frown': L([(-8, 4), (0, -2), (8, 4)])
     else: L([(-8, 0), (0, 1), (8, 0)])
@@ -238,6 +265,19 @@ def bubble():
     p = Part(-20, -60, 60, 20, 5); t = np.linspace(0, 2 * np.pi, 14, endpoint=False); p.shape([(16 + 16 * np.cos(q), -17 + 16 * np.sin(q)) for q in t], (176, 216, 250), 2.8)
     p.line([(7, -20), (10, -27), (17, -29)], 3.6, (255, 255, 255)); im, cx, cy, w, h = p.done(); a = np.asarray(im).copy(); inside = a[..., :3].astype(int).sum(2) > 330
     a[..., 3] = np.where(inside & (a[..., :3].min(2) < 240), a[..., 3] * .72, a[..., 3]).astype(np.uint8); return Image.fromarray(a), cx, cy, w, h
+
+
+def effect(kind):
+    """小特效：汗珠、眼泪、白气、音符、生气的井号、爱心。中心在 (0, 0)。"""
+    p = Part(-40, -40, 40, 40, 6); W = (255, 255, 255)
+    if kind == 'sweat': p.shape([(0, -13, 'c'), (5, -4), (8, 4), (5, 10), (0, 12), (-5, 10), (-8, 4), (-5, -4)], (150, 208, 250), 3, lines=[([(-3, 2), (-2, 7)], 2.6, W)])
+    elif kind == 'tear': p.shape([(0, -9, 'c'), (4, -2), (5, 4), (0, 8), (-5, 4), (-4, -2)], (150, 208, 250), 2.6, lines=[([(-2, 1), (-1, 4)], 2, W)])
+    elif kind == 'puff': p.shape([(-15, 5), (-16, -3), (-9, -8), (-3, -13), (6, -11), (13, -7), (17, 1), (12, 8), (3, 9), (-6, 10)], (240, 246, 255), 2.4, lines=[([(-7, 3), (-3, -3), (4, -3)], 2, (190, 204, 226))], color=(120, 134, 168))
+    elif kind == 'note': p.line([(4, 9), (5, -13), (13, -7), (13, -1)], 3.8, taper=False); p.dot(-1, 10, 7, 5.4, (22, 18, 30)); p.dot(-1, 10, 4.4, 3, (92, 172, 246))
+    elif kind == 'anger':
+        for k in range(4): q = lambda x, y: (x * (1, 0, -1, 0)[k] - y * (0, 1, 0, -1)[k], x * (0, 1, 0, -1)[k] + y * (1, 0, -1, 0)[k]); p.line([q(4, 14), q(4.5, 5), q(14, 4)], 5, (226, 66, 76))
+    elif kind == 'heart': p.shape([(0, -4, 'c'), (5, -10), (12, -8), (12, 0), (6, 7), (0, 12, 'c'), (-6, 7), (-12, 0), (-12, -8), (-5, -10)], (246, 120, 146), 3, lines=[([(-7, -5), (-8, -1)], 2.8, W)])
+    return p.done()
 
 
 # ---------- 头发和尾巴 ----------
