@@ -7,7 +7,7 @@ namespace AiDupe
 {
     /// <summary>
     /// AI 小人的动作。游戏载入动画时，给每个原版小人动作生成一份换成新部件的副本；
-    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）和爬梯子、滑杆（climb.py）用单独设计的。原版动作本身不变，别的小人不受影响。
+    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）、爬梯子、滑杆（climb.py）和跳跃、掉落（jump.py）用单独设计的。原版动作本身不变，别的小人不受影响。
     /// </summary>
     internal static class AiAnims
     {
@@ -60,15 +60,25 @@ namespace AiDupe
             group.animNames.Add(file.name);
         }
 
-        /// <summary>原版动作都读完、还没写进显存时调用。</summary>
-        /// <summary>各种心情的走法里，梯子动作和普通走法的一样，共用普通的那一份设计。</summary>
-        private static bool SharedClimb(Dictionary<string, KAnim.Anim> designed, KAnim.Anim anim, out KAnim.Anim own)
+        private static readonly string[] SharedFrom = { "anim_loco_new_kanim", "anim_loco_cry_kanim", "anim_loco_happy_kanim" };
+
+        /// <summary>
+        /// 各种心情的走法里，梯子、跳跃和掉落动作大多和普通、哭泣或开心的走法一样，名字和长度都相同就共用那一份设计。
+        /// 规则和 art/tools 里 climb.py、jump.py 的 same_as() 一致。
+        /// </summary>
+        private static bool Shared(Dictionary<string, KAnim.Anim> designed, KAnim.Anim anim, out KAnim.Anim own)
         {
             own = null;
-            return anim.animFile.name.StartsWith("anim_loco_", StringComparison.OrdinalIgnoreCase) && anim.name.Contains("ladder")
-                && designed.TryGetValue("anim_loco_new_kanim." + anim.name, out own) && own.numFrames == anim.numFrames;
+            string name = anim.name;
+            bool ladder = name.Contains("ladder"), jump = name.StartsWith("fall_") || name == "climb_down_2_-1" || (name.StartsWith("floor_floor_") && name.Split('_').Length == 4);
+            if (!anim.animFile.name.StartsWith("anim_loco_", StringComparison.OrdinalIgnoreCase) || !(ladder || jump)) return false;
+            foreach (string file in SharedFrom)
+                if (designed.TryGetValue(file + "." + name, out own) && own.numFrames == anim.numFrames) return true;
+            own = null;
+            return false;
         }
 
+        /// <summary>原版动作都读完、还没写进显存时调用。</summary>
         internal static void MakeTwins(KBatchGroupData data)
         {
             if (art == null || made == data || data.groupID != KAnimBatchManager.BATCH_HUMAN) return;
@@ -88,7 +98,7 @@ namespace AiDupe
             {
                 KAnim.Anim anim = data.anims[i];
                 if (anim.animFile.name == MovesFile) continue;
-                if (designed.TryGetValue(anim.animFile.name + "." + anim.name, out KAnim.Anim own) || SharedClimb(designed, anim, out own)) Twins[anim.index] = Copy(data, anim, own.firstFrameIdx, own.numFrames);
+                if (designed.TryGetValue(anim.animFile.name + "." + anim.name, out KAnim.Anim own) || Shared(designed, anim, out own)) Twins[anim.index] = Copy(data, anim, own.firstFrameIdx, own.numFrames);
                 else if (HasBody(data, anim)) Twins[anim.index] = Convert(data, anim, pose, from, to);
             }
             Log.Info($"AI 小人的动作准备好了：{Twins.Count} 个，其中单独设计 {designed.Count} 个，新增 {data.animFrames.Count - frames} 帧，用时 {Time.realtimeSinceStartup - started:0.0} 秒");

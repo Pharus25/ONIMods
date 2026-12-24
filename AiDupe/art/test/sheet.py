@@ -28,8 +28,8 @@ def shot(els, kind, cells, size, origin, scale, src):
 
 
 def designed():
-    import climb, daily, motion, work
-    return {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips()}
+    import climb, daily, jump, motion, work
+    return {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips()}
 
 
 def row(a):

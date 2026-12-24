@@ -103,7 +103,13 @@ namespace AiDupeShot
 
         int Cell(string x, string y) => Grid.OffsetCell(home, int.Parse(x), int.Parse(y));
         void Heal() { var hp = d.GetComponent<Health>(); hp.hitPoints = hp.maxHitPoints; }
-        void Look(float size = 2.3f) => CameraController.Instance.SnapTo(d.transform.GetPosition() + Vector3.up * .8f, size);
+        /// <summary>跳到别的格子时人物的位置到最后才变，身体是动作自己挪过去的，所以镜头对着头的位置。</summary>
+        void Look(float size = 2.3f)
+        {
+            Vector3 p = d.transform.GetPosition() + Vector3.up * .8f;
+            if (nav.IsMoving()) { Vector3 h = k.GetSymbolTransform("snapto_headfx", out bool seen).GetColumn(3); if (seen) p = new Vector3(h.x, h.y - .3f, p.z); }
+            CameraController.Instance.SnapTo(p, size);
+        }
 
         IEnumerator Step(string[] s)
         {
@@ -118,6 +124,11 @@ namespace AiDupeShot
                     yield return Wait(.5f);
                     for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, int.Parse(s[2]), y); if (!Grid.Foundation[c]) def.Build(c, Orientation.Neutral, null, def.DefaultElements(), 293f, false); }
                     yield return Wait(1f); d.transform.SetPosition(at); nav.SetCurrentNavType(NavType.Floor); break;
+                case "tile":  // tile x0 x1 y0 y1：铺一片砖，用来搭平台
+                    var brick = Assets.GetBuildingDef("Tile");
+                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (!Grid.Solid[c]) brick.Build(c, Orientation.Neutral, null, brick.DefaultElements(), 293f, false); }
+                    yield return Wait(1f); break;
+                case "fall": yield return Fall(s[1], Cell(s[2], s[3])); break;  // fall 标签 x y：放到半空中，让她自己掉下来
                 case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
                 case "wait": yield return Film(s[1], F(s[2]), null); break;  // wait 标签 秒
@@ -156,6 +167,18 @@ namespace AiDupeShot
             yield return Film(tag, 9f, () =>
             {
                 if (!nav.IsMoving() && Now - a > .3f) { if (Grid.PosToCell(d) != c) nav.GoTo(c); else if (end == 0) end = Now + .25f; }
+                return end == 0 || Now < end;
+            });
+        }
+
+        IEnumerator Fall(string tag, int c)
+        {
+            float a = Now, end = 0; var fall = d.GetSMI<FallMonitor.Instance>();
+            d.transform.SetPosition(Grid.CellToPosCBC(c, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor);
+            yield return Film(tag, 9f, () =>
+            {
+                // 平时落地后由她自己的下一件事接着放动作；测试里她不找活干，所以替她站好
+                if (end == 0 && Now - a > .3f && fall.IsInsideState(fall.sm.standing)) { end = Now + .3f; Say("  落地"); k.Play("idle_default", KAnim.PlayMode.Loop); }
                 return end == 0 || Now < end;
             });
         }

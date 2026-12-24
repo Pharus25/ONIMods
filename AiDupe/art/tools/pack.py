@@ -3,7 +3,7 @@ import functools, os, struct, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-import climb, daily, motion, work
+import climb, daily, jump, motion, work
 from dupe import PARTS, part
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Mod', 'anim')
@@ -74,5 +74,5 @@ def save(name, **files):
 if __name__ == '__main__':
     sheet, uv = atlas()
     save('aidupe_art', png=sheet, build=build('aidupe_art', uv), anim=anim([('art', 30, [[dict(sym='aidupe_head', frame=0, abgr=(1, 1, 1, 1), m=(1, 0, 0, 1, 0, 0))]])]))
-    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips()}.items()]; save('aidupe_moves', anim=anim(clips))
+    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips()}.items()]; save('aidupe_moves', anim=anim(clips))
     print('图集', sheet.size, '部件', len(uv), '动作', len(clips), '帧', sum(len(c[2]) for c in clips))

@@ -23,8 +23,8 @@ STAND = dict(
     dx=0., dy=0., da=0., ds=1.,                     # 食物的位置（和近侧手的坐标系相同）和大小
     ux=108.55, uy=-144.05, ua=0.,                   # 盐瓶的位置（世界坐标）和倾斜
     gx=0., gy=0., ga=0., gs=.75, gm=1.,            # 工具枪的位置（和手的坐标系相同）、角度、大小和翻面（-1 是握把朝上）
-    ey=0, mo=0, nf=1, ff=1, fup=0, f1=0, f2=0, gnd=1, skf=0, hf=0, hd=0, tm=0, tf=0, food=0, salt=0, gun=0, bk=0, flr=0.)  # flr 是地面的高度，跳到别的格子时用
-DISCRETE = {'ey', 'mo', 'nf', 'ff', 'fup', 'f1', 'f2', 'gnd', 'skf', 'hf', 'hd', 'tm', 'tf', 'food', 'salt', 'gun', 'bk', 'flr'}
+    ey=0, mo=0, nf=1, ff=1, fup=0, f1=0, f2=0, gnd=1, skf=0, hf=0, hd=0, tm=0, tf=0, food=0, salt=0, gun=0, bk=0, mir=0, flr=0.)  # flr 是地面的高度，跳到别的格子时用；mir 是整个人左右翻过来，只有 jump.py 用
+DISCRETE = {'ey', 'mo', 'nf', 'ff', 'fup', 'f1', 'f2', 'gnd', 'skf', 'hf', 'hd', 'tm', 'tf', 'food', 'salt', 'gun', 'bk', 'mir', 'flr'}
 LAG = dict(tl=2.5, ts=1., ha=2., hs=2.5, er=2., el=2., ah=2.5, sk=1., bub=0.)  # 软的部位慢半拍
 
 

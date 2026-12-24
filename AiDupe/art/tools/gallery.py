@@ -22,14 +22,14 @@ OWN = {}
 
 def convert(file):
     """一个动作文件里的全部动作：[(动作名, 帧率, 是否单独设计, [帧])]，帧里是 (部件, 帧号, 透明度, 矩阵)。"""
-    import climb, daily, dupe, motion, work
+    import climb, daily, dupe, jump, motion, work
     try: a = kanim.load_anim(file)
     except Exception: return file, []
-    if not OWN: OWN.update({(f.lower(), a): v for (f, a), v in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips()}.items()})
+    if not OWN: OWN.update({(f.lower(), a): v for (f, a), v in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips()}.items()})
     o = []
     for nm, (rate, fs) in a.items():
         if not any(e['sym'] in dupe.BODY for f in fs for e in f): continue
-        n = len(fs); mine = OWN.get((file, nm)) or OWN.get((climb.same_as(file, nm), nm)); mine = mine if mine and len(mine) == n else None; rest = dupe.rest_of(file + '_kanim', nm); turns = round(n / 60)
+        n = len(fs); mine = next((m for f in (file, climb.same_as(file, nm), *jump.same_as(file, nm)) for m in [OWN.get((f, nm))] if m and len(m) == n), None); rest = dupe.rest_of(file + '_kanim', nm); turns = round(n / 60)
         if mine: fr, step = mine, 1
         else: step = STEP if n > 3 else 1; fr = [dupe.pose(dupe.shown(file, fs[i]), rest, 2 * np.pi * turns * i / n) for i in range(0, n, step)]
         o.append((nm, rate / step, bool(mine), [[(e['sym'], e['frame'], e['abgr'][0], *e['m']) for e in f if e['sym'].startswith('aidupe')] for f in fr]))
