@@ -3,7 +3,7 @@ import importlib
 from concurrent.futures import ProcessPoolExecutor
 from dupe import turn_clip
 
-ALL = 'motion daily work climb jump operate moods life swim tube emotes medic play stress ranch rest hover'.split()
+ALL = 'motion daily work climb jump operate moods life swim tube emotes medic play stress ranch rest hover pair'.split()
 
 
 def one(name): return {k: turn_clip(v) for k, v in importlib.import_module(name).clips().items()}

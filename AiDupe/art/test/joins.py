@@ -4,7 +4,7 @@
 import os, sys
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools')]
 import numpy as np
-import climb, daily, emotes, hover, kanim, life, medic, operate, play, ranch, rest, stress, swim, tube
+import climb, daily, emotes, hover, kanim, life, medic, operate, pair, play, ranch, rest, stress, swim, tube
 from sheet import designed
 
 PARTS = ('aidupe_head', 'aidupe_torso', 'aidupe_hand', 'aidupe_tail', 'aidupe_hair', 'aidupe_skirt')
@@ -36,7 +36,8 @@ def main():
     bad = []; c = designed(); van = {}; END = {**{k: daily.fig(v) for k, v in climb.END.items()}, 'swim': swim.show(swim.T0)}; joins = 0; LIFE = {operate.file_of(n) for n in life.NAMES} | {'anim_' + n for n in emotes.NAMES} | {operate.file_of(n) for m in (medic, play, stress, ranch) for n in m.NAMES}
     for (f, k), fr in c.items():
         v = van.setdefault(f, None) or van.update({f: kanim.load_anim(f.lower())}) or van[f]
-        if len(fr) != len(v[k][1]) and k != 'idle_default': bad.append(f'{f}.{k} 长度 {len(fr)}，原版 {len(v[k][1])}')
+        if len(fr) != (pair.LENGTH[k] if f == pair.HUGS else len(v[k][1])) and k != 'idle_default':  # 拥抱的长度跟着同伴的动作
+             bad.append(f'{f}.{k} 长度 {len(fr)}，原版 {len(v[k][1])}')
         for i, e in enumerate(fr):
             n = [x['sym'] for x in e if x['sym'].startswith('snapto')]
             if len(set(n)) < len(n): bad.append(f'{f}.{k} 第 {i} 帧挂点重复 {n}'); break
@@ -61,6 +62,9 @@ def main():
         if f[5:] in emotes.NAMES and not k.startswith(('death_', 'dead_', 'entombed_', 'ladder_')) and not k.endswith('_loop') and k != 'idle':
             home = END['swim' if f.endswith('_swim') else 'floor']; joins += 1; g = max(0. if k.endswith('_pst') else gap(home, fr[0]), 0. if k.endswith('_pre') else gap(fr[-1], home))
             if g > 1.5: bad.append(f'{f}.{k} 和站着（踩水）的姿势差 {g:.1f}')
+        if f in (pair.HIGH, pair.FIST, pair.HUGS) and not k.endswith('_loop'):
+            joins += 1; g = max(gap(END['floor'], fr[0]) if not k.endswith('_pst') else 0., gap(fr[-1], END['floor']) if not k.endswith('_pre') else 0.)
+            if g > 1.5: bad.append(f'{f}.{k} 和站着的姿势差 {g:.1f}')
         if f == emotes.D and k == 'death_suffocation': joins += 1; g = gap(fr[-1], c[f, 'dead_on_back'][0]); g > 1.5 and bad.append(f'{f}.{k} 和躺倒的姿势差 {g:.1f}')
         if (f, k) in SICK:
             joins += 1; g = gap(fr[-1], c[SICK[f, k]][0]); lim = 1.5 if k != 'pickup' else jump(v[k][1][-1], v['carry_loop'][1][0]) * 1.15 + 4  # 抬起来的最后一帧，原版还在往上升

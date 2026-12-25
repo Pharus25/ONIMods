@@ -32,6 +32,9 @@ namespace AiDupe
         private Chore lastChore;
         private string lastChoreLabel;
         private SpeechBubble bubble;
+
+        internal AiSocial Social { get; private set; }
+
         private readonly VitalsWatcher vitals = new VitalsWatcher();
         private float nextSlowTick;
 
@@ -63,6 +66,7 @@ namespace AiDupe
             {
                 CheckIntent();
                 vitals.Check(dupe);
+                Social.Tick();
             }
         }
 
@@ -96,6 +100,7 @@ namespace AiDupe
             lastChore = driver.GetCurrentChore();
             lastChoreLabel = lastChore == null ? null : Perception.Label(lastChore, dupe);
             vitals.Reset();
+            Social = new AiSocial(identity);
             Log.Info(identity.GetProperName() + " 是 AI 小人");
         }
 
@@ -105,6 +110,8 @@ namespace AiDupe
             consumer = null;
             driver = null;
             intent = null;
+            Social?.Stop();
+            Social = null;
             bubble.Hide();
         }
 
@@ -229,7 +236,7 @@ namespace AiDupe
                 if (ReferenceEquals(current, intent.Chore)) intent.Started = true;
                 CheckIntent();
             }
-            else if (ended != null && ended.choreType != Db.Get().ChoreTypes.Idle)
+            else if (ended != null && !(ended is MeetChore) && ended.choreType != Db.Get().ChoreTypes.Idle)
             {
                 EventHub.Publish("free", "你刚刚停下手里的事：" + endedLabel);
             }

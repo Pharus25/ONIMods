@@ -26,7 +26,8 @@ namespace AiDupeShot
     {
         static bool Prefix(ChoreConsumer __instance, ref bool __result)
         {
-            if (Run.Hold == null || __instance.gameObject != Run.Hold) return true;
+            if (Run.Hold == null || __instance.gameObject != Run.Hold && __instance.gameObject != Run.Mate) return true;
+            if (Run.Meeting != null) return true;  // 她和同伴正要拥抱、击掌，让他们自己来
             return __result = false;
         }
     }
@@ -34,7 +35,17 @@ namespace AiDupeShot
     class Run : MonoBehaviour
     {
         internal static Run I;
-        internal static GameObject Hold;
+        internal static GameObject Hold, Mate;
+        /// <summary>她正在和同伴一起做的事，没有就是 null。</summary>
+        internal static object Meeting
+        {
+            get
+            {
+                object social = Social, m = social == null ? null : AccessTools.Field(social.GetType(), "meeting").GetValue(social);
+                return m == null || (bool)AccessTools.Property(m.GetType(), "Over").GetValue(m) ? null : m;
+            }
+        }
+        static object Social { get { var t = Type.GetType("AiDupe.AiDupeController, AiDupe"); var c = AccessTools.Property(t, "Instance").GetValue(null); return c == null ? null : AccessTools.Property(t, "Social").GetValue(c); } }
         string[] cfg;
         MinionIdentity d;
         KBatchedAnimController k;
@@ -96,13 +107,23 @@ namespace AiDupeShot
             while (SpeedControlScreen.Instance.IsPaused) SpeedControlScreen.Instance.Unpause(false);
             foreach (var m in Components.LiveMinionIdentities.Items) { m.GetComponent<Brain>().Suspend("shot"); m.GetComponent<ChoreDriver>().StopChore(); }
             Hold = d.gameObject;
-            d.GetSMI<ScaldingMonitor.Instance>()?.StopSM("shot");
+            foreach (var m in Components.LiveMinionIdentities.Items) m.GetSMI<ScaldingMonitor.Instance>()?.StopSM("shot");
             home = Grid.PosToCell(d); at = Grid.CellToPosCBC(home, Grid.SceneLayer.Move);
             foreach (var line in cfg.Skip(2).Where(x => x.Trim() != "")) { Say("> " + line); yield return Step(line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)); }
         }
 
         int Cell(string x, string y) => Grid.OffsetCell(home, int.Parse(x), int.Parse(y));
-        void Heal() { var hp = d.GetComponent<Health>(); hp.hitPoints = hp.maxHitPoints; }
+        void Heal()
+        {
+            Comfort(d); if (Mate != null) Comfort(Mate.GetComponent<MinionIdentity>());
+        }
+        /// <summary>血、体温、呼吸、饱腹都保持舒服，测试存档里又热又饿。</summary>
+        static void Comfort(MinionIdentity m)
+        {
+            var hp = m.GetComponent<Health>(); hp.hitPoints = hp.maxHitPoints; if (Mate == null) return;
+            var a = Db.Get().Amounts; m.GetComponent<PrimaryElement>().Temperature = 310.15f; foreach (var t in new[] { a.Breath, a.Calories, a.Stamina }) { var v = t.Lookup(m.gameObject); if (v != null) v.value = v.GetMax(); }
+            foreach (var t in new[] { a.Stress, a.Bladder }) { var v = t.Lookup(m.gameObject); if (v != null) v.value = 0; }
+        }
         /// <summary>跳到别的格子时人物的位置到最后才变，身体是动作自己挪过去的，所以镜头对着头的位置。</summary>
         float zoom = 2.3f;
         void Look()
@@ -171,6 +192,7 @@ namespace AiDupeShot
                 case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole；放进水里或管道里用 in
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
                 case "wait": yield return Film(s[1], F(s[2]), null); break;  // wait 标签 秒
+                case "together": yield return Together(s[1], s[2], float.Parse(s[3], CultureInfo.InvariantCulture), s.Length > 4 ? s[4] : "0"); break;  // together 标签 Hug|HighFive|FistBump|chat|work x 秒：同伴站在 x，和她一起做；chat、work 是等她聊开心、干完活自己做；秒大于 0 时中途打断同伴
                 case "clip": yield return Clip(s[1], Assets.GetAnim(s[2] + "_kanim"), s[3], F(s[4])); break;  // clip 标签 anim_文件 动作 秒：摆拍，循环播放
                 case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作；一台机器有几种工作时写成 建筑编号:工作的类名
                 case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
@@ -256,6 +278,48 @@ namespace AiDupeShot
                 if (end == 0 && Now - a > .3f && fall.IsInsideState(fall.sm.standing)) { end = Now + .3f; Say("  落地"); k.Play("idle_default", KAnim.PlayMode.Loop); }
                 return end == 0 || Now < end;
             });
+        }
+
+        MinionIdentity friend;
+        IEnumerator Together(string tag, string kind, float x, string cut)
+        {
+            if (friend == null)  // 测试存档里的同伴都伤得很重，临时放一个健康的
+            {
+                var g = Util.KInstantiate(Assets.GetPrefab(BaseMinionConfig.GetMinionIDForModel(GameTags.Minions.Models.Standard)), at + Vector3.right); g.SetActive(true);
+                new MinionStartingStats(GameTags.Minions.Models.Standard, false, null, null, true).Apply(g); friend = g.GetComponent<MinionIdentity>(); yield return Wait(.5f);
+                friend.GetSMI<ScaldingMonitor.Instance>()?.StopSM("shot"); friend.GetComponent<Brain>().Suspend("shot"); friend.GetComponent<ChoreDriver>().StopChore();
+            }
+            var mate = friend;
+            d.transform.SetPosition(at); nav.SetCurrentNavType(NavType.Floor); mate.GetComponent<Navigator>().SetCurrentNavType(NavType.Floor);
+            mate.transform.SetPosition(Grid.CellToPosCBC(Grid.OffsetCell(home, (int)x, 0), Grid.SceneLayer.Move)); Mate = mate.gameObject; var mk = mate.GetComponent<KBatchedAnimController>(); mk.Play("idle_default", KAnim.PlayMode.Loop); k.Play("idle_default", KAnim.PlayMode.Loop);
+            foreach (var m in new[] { d, mate }) { m.GetComponent<Brain>().Resume("shot"); m.GetComponent<Navigator>().UpdateProbe(true); Comfort(m); }
+            for (float w = Now; Now - w < 2f;) { Heal(); yield return null; } object social = Social; var type = social.GetType();
+            foreach (var f in new[] { "HugChance", "CheerChance" }) AccessTools.Field(type, f).SetValue(null, 1f);
+            AccessTools.Field(type, "nextTime").SetValue(social, 0f); ((IDictionary)AccessTools.Field(type, "last").GetValue(social)).Clear();
+            if (kind == "chat") { var tune = TuningData<ConversationManager.Tuning>.Get(); Say($"  最多 {tune.maxUtterances} 句，距离 {tune.maxDistance}，开始前 {tune.delayBeforeStart}，间隔 {tune.delayBetweenUtterances}，一句 {tune.speakTime}，再聊 {tune.minionCooldownTime}"); }
+            float limit = kind == "chat" ? 90f : 14f, a = Now, end = 0, stop = F(cut); bool seen = false; string last = "";
+            if (kind == "work") { var w = (IDictionary)AccessTools.Field(type, "work").GetValue(social); foreach (var m in new[] { d, mate }) w[m] = ((Chore)null, GameClock.Instance.GetTime()); }
+            else if (kind != "chat") { var b = AccessTools.Method(type, "Begin"); b.Invoke(social, new[] { Enum.Parse(b.GetParameters()[0].ParameterType, kind), mate }); }
+            Func<bool> each = () =>
+            {
+                Heal(); Talk(kind); if (Meeting != null && !seen) { seen = true; Say($"  开始，等了 {Now - a:0.0} 秒"); a = Now; }
+                var an = mk.GetCurrentAnim(); string id = $"{an.animFile.name}.{an.name}"; if (id != last) Say($"    同伴 {id} 她 {d.transform.GetPosition()} 同伴 {mate.transform.GetPosition()} 朝左 {d.GetComponent<Facing>().GetFacing()} {mate.GetComponent<Facing>().GetFacing()}"); last = id;
+                if (stop > 0 && seen && Now - a > stop) { stop = 0; Say("  打断同伴"); mate.GetComponent<ChoreDriver>().StopChore(); }
+                if (seen && Meeting == null && end == 0) { end = Now + .6f; Say("  结束"); }
+                return end == 0 || Now < end;
+            };
+            while (kind == "chat" && !seen && Now - a < limit) { each(); yield return null; }  // 聊天要等很久，开始抱了才拍
+            yield return Film(tag, limit, each); Say(seen ? "  成功 " + tag : "FAIL 没有一起做 " + tag);
+            foreach (var m in new[] { d, mate }) { m.GetComponent<Brain>().Suspend("shot"); m.GetComponent<ChoreDriver>().StopChore(); }
+            Mate = null; yield return Wait(.5f);
+        }
+
+        int talked;
+        void Talk(string kind)
+        {
+            if (kind != "chat") return; object[] q = { d, null }; var cm = UnityEngine.Object.FindObjectOfType<ConversationManager>(); if (cm == null) return;
+            var map = (IDictionary)AccessTools.Field(typeof(ConversationManager), "minionConversations").GetValue(cm); if (!map.Contains(d)) return; var c = (Conversation)map[d];
+            if (c != null && c.numUtterances != talked) { talked = c.numUtterances; Say($"    第 {talked} 句 {c.lastTopic?.mode}"); }
         }
 
         IEnumerator Clip(string tag, KAnimFile file, string name, float sec)
