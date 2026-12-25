@@ -1,5 +1,4 @@
 import { BridgeError } from './bridge.js'
-import { describeState } from './prompt.js'
 
 const text = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }
 
@@ -25,7 +24,7 @@ export function toolSpecs(getBrain) {
 
   return [
     tool('look_around', '重新看看自己的状态、周围环境和现在可以做的事。', {},
-      async (brain, _args, signal) => describeState(await brain.bridge.state(signal, brain.canSwitch), brain.canSwitch)),
+      (brain, _args, signal) => brain.look(signal)),
 
     tool('choose_task', '决定去做一件事。只能选“可以做的事”里列出的编号。', {
       id: { type: 'number', required: true, description: '要做的事的编号' },

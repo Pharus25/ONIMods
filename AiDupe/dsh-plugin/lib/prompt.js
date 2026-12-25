@@ -36,14 +36,26 @@ export function describeWhere(where) {
   return `${direction}${direction.length > 1 ? '方' : '边'}${far <= 5 ? '不远处' : far <= 15 ? '，有点远' : '，很远'}`
 }
 
-/** 把模组给的状态写成小人能直接感受到的处境。 */
-export function describeState(state, canSwitch = false) {
+const MOVED_CELLS = 3 // 走出这么多格，看到的东西和冷热就可能不一样了
+
+/** 他是不是已经不在原来的地方。不知道原来在哪时算没有。 */
+export function hasMoved(from, to) {
+  if (!from || !to) return false
+  return from.world !== to.world || Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) >= MOVED_CELLS
+}
+
+/**
+ * 把模组给的状态写成小人能直接感受到的处境。
+ * 他只看得到身边一小片，走动后看到的自然不同。moved 用来告诉他这一点，免得他以为是殖民地变了。
+ */
+export function describeState(state, { canSwitch = false, moved = false } = {}) {
   const { self, time, place } = state
   const lines = [
     `【现在】第 ${time.cycle} 天，${time.night ? '夜里' : '白天'}${time.schedule ? `，日程是“${time.schedule}”` : ''}`,
     `【身体】${describeBody(self)}`,
     `【手上的事】${state.doing ?? '没有'}${state.intent ? `；你打算做：${state.intent}` : ''}`,
   ]
+  if (moved) lines.push('【走动】你已经不在之前的地方了。看到的人和东西、冷热和空气跟之前不一样，是因为你换了地方')
   if (place) {
     const warmth = place.temperatureC > ABSOLUTE_ZERO ? `，${feel(WARMTH, place.temperatureC)}` : ''
     lines.push(`【所在】周围是${place.element}（${place.breathable ? '可以呼吸' : '不能呼吸'}）${warmth}`)
@@ -51,7 +63,7 @@ export function describeState(state, canSwitch = false) {
   if (state.people.length) {
     lines.push(`【身边的人】\n${list(state.people.map(p => `${p.name}，${describeWhere(p.where)}${p.doing ? `，正在${p.doing}` : ''}`))}`)
   }
-  if (state.buildings.length) lines.push(`【看得见的东西】${state.buildings.join('、')}`)
+  if (state.buildings.length) lines.push(`【眼前看得见的东西】（只是附近的，别处还有）${state.buildings.join('、')}${state.moreBuildings ? '等等' : ''}`)
   lines.push(state.options.length
     ? `【可以做的事】${canSwitch && state.doing ? '选了会马上放下手上的事，没叫你换就不用换' : ''}\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
     : '【可以做的事】暂时没有')
@@ -70,7 +82,7 @@ export function characterPrompt(names) {
  * 每次唤醒时发给模型的完整内容。introduce 表示这是新会话的第一次，要说明他是谁、记得什么。
  * 记忆只在这时发：会话里新记的事已经留在对话中，每次都发只会让会话越来越长。
  */
-export function wakePrompt({ state, events, memory, introduce, canSwitch }) {
+export function wakePrompt({ state, events, memory, introduce, canSwitch, moved }) {
   const { self } = state
   const parts = []
   if (introduce) {
@@ -87,6 +99,6 @@ export function wakePrompt({ state, events, memory, introduce, canSwitch }) {
   }
   if (memory.goal) parts.push(`【你的目标】${memory.goal}`)
   parts.push(`【刚刚】\n${list(events.map(e => e.text))}`)
-  parts.push(describeState(state, canSwitch))
+  parts.push(describeState(state, { canSwitch, moved }))
   return parts.join('\n\n')
 }

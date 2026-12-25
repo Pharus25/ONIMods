@@ -85,14 +85,17 @@ namespace AiDupe
         {
             int cell = Grid.PosToCell(dupe.gameObject);
             Chore current = driver.GetCurrentChore();
+            JArray buildings = DescribeBuildings(cell, out bool more);
             return new JObject
             {
                 ["self"] = DescribeSelf(dupe, character),
                 ["doing"] = current == null ? null : Label(current, dupe),
                 ["time"] = DescribeTime(dupe),
+                ["at"] = DescribePosition(cell),
                 ["place"] = DescribePlace(cell),
                 ["people"] = DescribePeople(dupe, cell),
-                ["buildings"] = DescribeBuildings(cell),
+                ["buildings"] = buildings,
+                ["moreBuildings"] = more,
                 ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), cell)
             };
         }
@@ -132,6 +135,14 @@ namespace AiDupe
             };
         }
 
+        /// <summary>只给插件比较他有没有走动，不会告诉他坐标。</summary>
+        private static JObject DescribePosition(int cell)
+        {
+            if (!Grid.IsValidCell(cell)) return null;
+            Vector2I at = Grid.CellToXY(cell);
+            return new JObject { ["world"] = (int)Grid.WorldIdx[cell], ["x"] = at.x, ["y"] = at.y };
+        }
+
         private static JObject DescribePlace(int cell)
         {
             if (!Grid.IsValidCell(cell)) return null;
@@ -162,14 +173,17 @@ namespace AiDupe
             return people;
         }
 
-        private static JArray DescribeBuildings(int cell)
+        /// <summary>只说有什么，不说有几个：他走几步数量就会变，他会以为东西真的变多或变少了。</summary>
+        private static JArray DescribeBuildings(int cell, out bool more)
         {
-            return new JArray(Components.BuildingCompletes.Items
+            List<string> names = Components.BuildingCompletes.Items
                 .Where(b => b != null && InSight(cell, Grid.PosToCell(b.gameObject)))
                 .GroupBy(b => Plain(b.GetProperName()))
                 .OrderBy(g => g.Count()) // 砖、梯子这类数量多的不重要，排在后面
-                .Take(MaxBuildings)
-                .Select(g => g.Count() == 1 ? g.Key : g.Key + " ×" + g.Count()));
+                .Select(g => g.Key)
+                .ToList();
+            more = names.Count > MaxBuildings;
+            return new JArray(names.Take(MaxBuildings));
         }
 
         private static JArray DescribeOptions(MinionIdentity dupe, IEnumerable<Chore.Precondition.Context> available, int cell)

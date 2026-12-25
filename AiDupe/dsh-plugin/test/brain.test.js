@@ -15,16 +15,17 @@ const STATE = {
   key: 'colony-1', intent: null, doing: '空闲',
   self: { name: 'Ada', about: '好奇的人。', persona: '说话爱打比方。', traits: ['怕黑：夜里压力更大'], stress: 35, calories: 60, stamina: 80, breath: 100, health: 100, bladder: null },
   time: { cycle: 12, dayPercent: 40, night: false, schedule: '工作' },
+  at: { world: 0, x: 50, y: 50 },
   place: { element: '氧气', breathable: true, massKg: 1.8, temperatureC: 24.5 },
   people: [{ name: 'Max', where: '右3格', doing: '挖掘（砂岩）' }],
-  buildings: ['餐桌'],
+  buildings: ['餐桌'], moreBuildings: false,
   options: [{ id: 7, what: '挖掘（砂岩）', where: '右4格' }],
 }
 
 /** 模拟游戏里的 AiDupe 模组。 */
 class FakeGame {
   constructor(home) {
-    Object.assign(this, { home, token: 'secret', epoch: 'first', seq: 0, log: [], calls: [], waiters: [], dupe: true, wantsCharacter: false, character: null })
+    Object.assign(this, { home, token: 'secret', epoch: 'first', seq: 0, log: [], calls: [], waiters: [], dupe: true, wantsCharacter: false, character: null, at: STATE.at })
   }
 
   async start() {
@@ -66,7 +67,7 @@ class FakeGame {
     }
     if (!this.dupe) return send(409, { ok: false, code: 'no_dupe', message: '殖民地里现在没有 AI 小人。' })
     if (url.pathname === '/state') this.lastState = url.search
-    if (url.pathname === '/state') return send(200, { ok: true, ...STATE })
+    if (url.pathname === '/state') return send(200, { ok: true, ...STATE, at: this.at })
     this.calls.push([url.pathname, body])
     if (url.pathname === '/rest') return send(200, { ok: true, seconds: body.seconds })
     if (url.pathname === '/say') return send(200, { ok: true, said: body.text })
@@ -269,6 +270,38 @@ test('会话失效或思考次数用完时换新会话，记忆和目标保留',
   assert.deepEqual(sessions.prompts.map(p => p.session), ['s1', 's2', 's2', 's3'])
   assert.match(sessions.prompts[3].text, /第 12 天：Max 救过我/)
   assert.equal(new Memory(home, 'colony-1').goal, '造一间卧室')
+})
+
+test('他走远了会说明看到的不同是因为换了地方，没走远就不说', async () => {
+  const brain = launch()
+  const wake = async at => {
+    const count = sessions.prompts.length
+    game.at = { ...STATE.at, ...at }
+    game.publish('free', '甲')
+    await until(() => sessions.prompts.length > count && !brain.waking, '醒来')
+    return sessions.prompts.at(-1).text.includes('【走动】')
+  }
+  await until(() => sessions.prompts.length === 1 && !brain.waking, '第一次思考')
+  assert.doesNotMatch(sessions.prompts[0].text, /【走动】/, '第一次没有之前可以比')
+  assert.equal(await wake({ x: 52 }), false)
+  assert.equal(await wake({ x: 54 }), true, '每次只挪一点，加起来走远了')
+  assert.equal(await wake({ x: 54 }), false, '说过以后没再动')
+  assert.equal(await wake({ x: 54, world: 1 }), true, '去了别的星球')
+
+  game.at = { ...STATE.at, x: 54, y: 60, world: 1 }
+  assert.match(await runTool(brain, 'look_around', {}), /【走动】/)
+  assert.doesNotMatch(await runTool(brain, 'look_around', {}), /【走动】/)
+  assert.equal(await wake({ x: 54, y: 60, world: 1 }), false, '自己看过四周以后也算说过')
+  assert.equal(sessions.created.length, 1)
+  assert.equal(await wake(null), true)
+  game.at = undefined // 旧版模组不给位置
+  assert.doesNotMatch(await runTool(brain, 'look_around', {}), /【走动】/)
+})
+
+test('看得见的东西写明只是附近的，列不完时说还有', () => {
+  const seen = state => /【眼前看得见的东西】(.*)/.exec(describeState({ ...STATE, ...state }))[1]
+  assert.equal(seen({}), '（只是附近的，别处还有）餐桌')
+  assert.equal(seen({ buildings: ['餐桌', '砖'], moreBuildings: true }), '（只是附近的，别处还有）餐桌、砖等等')
 })
 
 test('读档后记忆回到存档那一刻，换新会话，之后的事不再出现', async () => {

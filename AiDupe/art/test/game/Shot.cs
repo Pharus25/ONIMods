@@ -223,6 +223,7 @@ namespace AiDupeShot
                 case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作；一台机器有几种工作时写成 建筑编号:工作的类名
                 case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
                 case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
+                case "see": See(s[1]); break;  // see 标签：记下这一刻告诉插件的位置和看得见的东西
                 case "rest": yield return Rest(); break;  // rest：给她几格砂岩去挖，挖到一半叫她休息，看会不会停、到时间会不会接着挖
                 case "chat": yield return Chat(s[1], string.Join(" ", s.Skip(2))); break;  // chat 标签 要说的话：选中她，点“说话”，打字发送，等她回答
                 default: Say("FAIL 不认识的步骤 " + s[0]); break;
@@ -247,6 +248,14 @@ namespace AiDupeShot
                 while (Now < next) { if (each != null && !each()) break; yield return null; }
             }
             Say($"  {tag} 共 {n} 张，光照 {Grid.LightIntensity[Grid.PosToCell(d)]} 勒克斯");
+        }
+
+        void See(string tag)
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null);
+            string state = AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }).ToString();
+            string part(string key) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Match(state, "\"" + key + "\": (\\{[^}]*\\}|\\[[^\\]]*\\]|\\w+)").Value, "\\s+", "");
+            Say($"  {tag} {part("at")} {part("moreBuildings")}"); Say($"  {tag} {part("buildings")}");
         }
 
         IEnumerator Switch()

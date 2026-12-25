@@ -3,7 +3,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BridgeError } from './bridge.js'
 import { Memory, knownNames, readJson, writeJson } from './memory.js'
-import { characterPrompt, wakePrompt } from './prompt.js'
+import { characterPrompt, describeState, hasMoved, wakePrompt } from './prompt.js'
 
 const DEFAULTS = {
   minIntervalSeconds: 30, // 两次思考至少间隔多久
@@ -117,6 +117,17 @@ export class Brain {
     return name
   }
 
+  /** 他自己重新看看四周。 */
+  async look(signal) {
+    const { canSwitch } = this
+    const state = await this.bridge.state(signal, canSwitch)
+    const memory = this.memoryOf(state.key)
+    const { session } = memory
+    const moved = hasMoved(session?.at, state.at)
+    if (moved) memory.setSession({ ...session, at: state.at })
+    return describeState(state, { canSwitch, moved })
+  }
+
   receive(events) {
     if (events.length === 0) return
     this.pending.push(...events)
@@ -194,8 +205,10 @@ export class Brain {
     let session = memory.session
     if (session && session.turns < this.config.sessionTurns) {
       try {
-        await this.#prompt(session.id, { state, events, memory, introduce: false, canSwitch: this.canSwitch })
-        memory.setSession({ ...session, turns: session.turns + 1 })
+        const moved = hasMoved(session.at, state.at)
+        await this.#prompt(session.id, { state, events, memory, introduce: false, canSwitch: this.canSwitch, moved })
+        // at 是上次说他换了地方时的位置。没走远就不更新，这样每次只挪一点，加起来走远了也能发现。
+        memory.setSession({ ...session, turns: session.turns + 1, at: moved ? state.at : session.at ?? state.at })
         return
       } catch (error) {
         if (this.signal?.aborted) throw error
@@ -204,7 +217,7 @@ export class Brain {
     }
     const { sessionId } = await this.sessions.create({ cwd: memory.dir, agentPreset: 'oni-dupe' })
     await this.#prompt(sessionId, { state, events, memory, introduce: true, canSwitch: this.canSwitch })
-    memory.setSession({ id: sessionId, turns: 1 })
+    memory.setSession({ id: sessionId, turns: 1, at: state.at })
     // 标题只是方便在 dsh 里找到他，失败不影响思考。
     await this.sessions.rename({ sessionId, title: `缺氧小人 ${state.self.name}` })
       .catch(error => this.log(`无法设置会话标题：${error.message}`))
