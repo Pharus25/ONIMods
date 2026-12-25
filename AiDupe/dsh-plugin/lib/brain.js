@@ -16,6 +16,9 @@ const DEFAULTS = {
 }
 const MAX_PENDING = 20
 
+/** 玩家在游戏里跟他说的话。 */
+const isPlayer = event => event.type === 'player'
+
 /** 本地日期，例如 2026-01-31。 */
 const today = () => new Date().toLocaleDateString('sv-SE')
 
@@ -40,7 +43,9 @@ export class Brain {
     this.sessionId = null
     this.waking = false // 正在准备或等待这次思考
     this.running = false // dsh 报告会话正在运行，包括玩家直接跟他聊天
+    this.heardPlayer = false // 这次思考里有玩家说的话
     this.lastWake = -Infinity
+    this.retryAt = 0 // 唤醒失败后，到这个时间才重试
     this.timer = null
     this.thinkTimer = null
     this.memory = null
@@ -52,6 +57,9 @@ export class Brain {
     if (this.memory?.key !== key) this.memory = new Memory(this.home, key)
     return this.memory
   }
+
+  /** 玩家正在跟他说话，在游戏里或直接在 dsh 里。这时才可以中途换活，平时按玩家设的优先级来。 */
+  get canSwitch() { return this.waking ? this.heardPlayer : this.running }
 
   /** 持续接收游戏事件，直到插件卸载。 */
   async run(signal) {
@@ -135,8 +143,10 @@ export class Brain {
     if (this.signal?.aborted || this.waking || this.running || this.pending.length === 0) return
     const { minIntervalSeconds, urgentIntervalSeconds } = this.config
     const urgent = this.pending.some(event => event.urgent)
-    const interval = (urgent ? Math.min(urgentIntervalSeconds, minIntervalSeconds) : minIntervalSeconds) * 1000
-    this.timer = setTimeout(() => { void this.#wake() }, Math.max(0, this.lastWake + interval - Date.now()))
+    const interval = this.pending.some(isPlayer) ? 0 // 玩家在等他回答
+      : (urgent ? Math.min(urgentIntervalSeconds, minIntervalSeconds) : minIntervalSeconds) * 1000
+    const at = Math.max(this.lastWake + interval, this.retryAt)
+    this.timer = setTimeout(() => { void this.#wake() }, Math.max(0, at - Date.now()))
   }
 
   async #wake() {
@@ -146,9 +156,11 @@ export class Brain {
     this.lastWake = Date.now()
     const events = this.pending
     this.pending = []
+    this.heardPlayer = events.some(isPlayer)
     try {
-      const state = await this.bridge.state(this.signal)
+      const state = await this.bridge.state(this.signal, this.canSwitch)
       if (this.#limitReached()) {
+        if (this.heardPlayer) await this.bridge.say('（今天想得太多了，明天再聊吧。）', this.signal)
         this.waking = false
         return
       }
@@ -172,6 +184,7 @@ export class Brain {
       }
       this.log(`唤醒失败，稍后重试：${error.message}`)
       this.pending = [...events, ...this.pending].slice(-MAX_PENDING)
+      this.retryAt = Date.now() + this.config.urgentIntervalSeconds * 1000
       this.#schedule()
     }
   }
@@ -181,7 +194,7 @@ export class Brain {
     let session = memory.session
     if (session && session.turns < this.config.sessionTurns) {
       try {
-        await this.#prompt(session.id, { state, events, memory, introduce: false })
+        await this.#prompt(session.id, { state, events, memory, introduce: false, canSwitch: this.canSwitch })
         memory.setSession({ ...session, turns: session.turns + 1 })
         return
       } catch (error) {
@@ -190,7 +203,7 @@ export class Brain {
       }
     }
     const { sessionId } = await this.sessions.create({ cwd: memory.dir, agentPreset: 'oni-dupe' })
-    await this.#prompt(sessionId, { state, events, memory, introduce: true })
+    await this.#prompt(sessionId, { state, events, memory, introduce: true, canSwitch: this.canSwitch })
     memory.setSession({ id: sessionId, turns: 1 })
     // 标题只是方便在 dsh 里找到他，失败不影响思考。
     await this.sessions.rename({ sessionId, title: `缺氧小人 ${state.self.name}` })

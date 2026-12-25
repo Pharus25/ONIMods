@@ -196,6 +196,9 @@ namespace AiDupeShot
                 case "clip": yield return Clip(s[1], Assets.GetAnim(s[2] + "_kanim"), s[3], F(s[4])); break;  // clip 标签 anim_文件 动作 秒：摆拍，循环播放
                 case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作；一台机器有几种工作时写成 建筑编号:工作的类名
                 case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
+                case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
+                case "rest": yield return Rest(); break;  // rest：给她几格砂岩去挖，挖到一半叫她休息，看会不会停、到时间会不会接着挖
+                case "chat": yield return Chat(s[1], string.Join(" ", s.Skip(2))); break;  // chat 标签 要说的话：选中她，点“说话”，打字发送，等她回答
                 default: Say("FAIL 不认识的步骤 " + s[0]); break;
             }
         }
@@ -218,6 +221,73 @@ namespace AiDupeShot
                 while (Now < next) { if (each != null && !each()) break; yield return null; }
             }
             Say($"  {tag} 共 {n} 张，光照 {Grid.LightIntensity[Grid.PosToCell(d)]} 勒克斯");
+        }
+
+        IEnumerator Switch()
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>();
+            string Options(bool all) => string.Join("；", System.Text.RegularExpressions.Regex.Matches(AccessTools.Method(type, "Describe").Invoke(body, new object[] { all }).ToString(), "\"id\": (\\d+),\\s+\"what\": \"([^\"]+)\"").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value + " " + m.Groups[2].Value));
+            var brick = Assets.GetBuildingDef("Tile"); var g = brick.Build(Grid.OffsetCell(home, 0, 2), Orientation.Neutral, null, brick.DefaultElements(), 293f, false);
+            var cells = new[] { 2, 3, 4, 5 }.Select(x => Grid.OffsetCell(home, x, 0)).ToList();
+            foreach (int c in cells) SimMessages.ReplaceElement(c, SimHashes.SandStone, CellEventLogger.Instance.DebugTool, 1800f, 295f);
+            yield return Wait(.5f); foreach (int c in cells) DigTool.PlaceDig(c).GetComponent<Prioritizable>().SetMasterPriority(new PrioritySetting(PriorityScreen.PriorityClass.basic, 9));
+            string last = null; string now() { string id = driver.GetCurrentChore()?.choreType.Id ?? "没有"; if (id != last) Say("    手上的事 " + id); last = id; return id; }
+            IEnumerator until(string want, float max) { for (float a = Now; Now - a < max && now() != want;) { Heal(); yield return null; } }
+            Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return until("Dig", 15f); if (now() != "Dig") { Say("FAIL 她没去挖"); yield break; }
+            g.GetComponent<Deconstructable>().QueueDeconstruction(false); for (float a = Now; Now - a < 1f;) { Heal(); now(); yield return null; }
+            string few = Options(false), many = Options(true); Say($"  平时看到：{few}"); Say($"  你说话时看到：{many}");
+            var hit = many.Split('；').FirstOrDefault(o => o.Contains("拆")); if (hit == null || few.Contains("拆")) { Say("FAIL 列表不对"); yield break; }
+            AccessTools.Method(type, "Choose").Invoke(body, new object[] { int.Parse(hit.Split(' ')[0]), true });
+            yield return until("Deconstruct", 5f); Say(now() == "Deconstruct" ? "  成功 放下挖掘去拆了" : "FAIL 没有换活");
+            float began = Now; yield return until("Dig", 20f); string back = now(); Say($"  拆了 {Now - began:0.0} 秒"); yield return Wait(.5f); Say(back == "Dig" && g == null ? "  成功 拆完接着挖" : "FAIL 没有拆完回去挖");
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
+
+        IEnumerator Rest()
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>();
+            var cells = Enumerable.Range(2, 5).Select(x => Grid.OffsetCell(home, x, 0)).ToList();
+            foreach (int c in cells) SimMessages.ReplaceElement(c, SimHashes.SandStone, CellEventLogger.Instance.DebugTool, 1500f, 295f);
+            yield return Wait(.5f); foreach (int c in cells) DigTool.PlaceDig(c);
+            string last = null; int left() => cells.Count(c => Grid.Solid[c]);
+            bool digging() { string id = driver.GetCurrentChore()?.choreType.Id ?? "没有"; if (id != last) Say($"    手上的事 {id}，还剩 {left()} 格"); last = id; return id == "Dig"; }
+            IEnumerator until(bool want, float max) { for (float a = Now; Now - a < max && digging() != want;) { Heal(); yield return null; } }
+            Hold = null; d.GetComponent<Brain>().Resume("shot");
+            yield return until(true, 15f); if (!digging()) { Say("FAIL 她没去挖"); yield break; }
+            AccessTools.Method(type, "Rest").Invoke(body, new object[] { 30 }); yield return null; int before = left(); float start = GameClock.Instance.GetTime(); bool worked = false;
+            while (GameClock.Instance.GetTime() - start < 27f) { Heal(); worked |= digging(); yield return null; }
+            Say(worked || left() != before ? "FAIL 休息时还在挖" : "  成功 休息时没有挖");
+            yield return until(true, 15f); Say(digging() ? "  成功 歇够了接着挖" : "FAIL 歇够了没有接着挖");
+            AccessTools.Method(type, "Rest").Invoke(body, new object[] { 600 }); yield return until(false, 3f); Say(digging() ? "FAIL 第二次没停" : "  成功 又停下了");
+            AccessTools.Method(type, "Rest").Invoke(body, new object[] { 0 }); yield return until(true, 10f); Say(digging() ? "  成功 叫她干活就提前结束" : "FAIL 没有提前结束");
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
+
+        /// <summary>用真的菜单按钮和输入框走一遍。没开 dsh 时会拍到“听不见”的提示。</summary>
+        IEnumerator Chat(string tag, string words)
+        {
+            int n = 0; void Snap() => ScreenCapture.CaptureScreenshot($"{cfg[1]}/{tag}_{n++:000}.png");
+            Func<string, object> own = f => AccessTools.Field(Type.GetType("AiDupe.ChatBox, AiDupe"), f).GetValue(AccessTools.Field(Type.GetType("AiDupe.ChatBox, AiDupe"), "current").GetValue(null));
+            var box = AccessTools.Field(Type.GetType("AiDupe.ChatBox, AiDupe"), "current"); var hub = Type.GetType("AiDupe.EventHub, AiDupe");
+            DebugHandler.ToggleScreenshotMode(); Look(); SelectTool.Instance.Select(d.GetComponent<KSelectable>()); yield return Wait(1f); Snap(); yield return Wait(.3f);
+            Say("  图标 " + (Assets.GetSprite("crew_state_chatty") != null) + "，大脑在线 " + AccessTools.Property(hub, "HasListener").GetValue(null));
+            var menu = UnityEngine.Object.FindObjectsOfType<KButton>().FirstOrDefault(b => b.GetComponentsInChildren<LocText>().Any(t => t.text == "说话"));
+            if (menu == null) { Say("FAIL 菜单里没有说话按钮"); yield break; }
+            menu.SignalClick(KKeyCode.Mouse0); yield return Wait(.5f);
+            if (box.GetValue(null) == null) { Say("FAIL 输入框没有打开"); yield break; }
+            var input = (KInputTextField)own("input"); Say("  正在输入 " + input.isFocused); Snap(); yield return Wait(.3f);
+            input.text = words; yield return Wait(.3f); Snap(); yield return Wait(.3f);
+            input.onSubmit.Invoke(input.text); yield return Wait(.5f); Say($"  发送后剩下“{input.text}”，还在输入 {input.isFocused}"); Snap();
+            var bubble = UnityEngine.Object.FindObjectsOfType<Canvas>().FirstOrDefault(c => c.name == "AiDupeSpeech"); string last = "";
+            for (float a = Now; Now - a < 15f;)
+            {
+                string t = bubble == null ? "" : string.Join("", bubble.GetComponentsInChildren<TMPro.TextMeshProUGUI>().Select(x => x.text));
+                if (t != last) { Say($"  {Now - a:0.0} 秒 气泡“{t}”"); last = t; yield return Wait(.2f); Snap(); }
+                yield return null;
+            }
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null); yield return Wait(.5f);
+            Say(box.GetValue(null) == null ? "  点别处后关掉了" : "FAIL 点别处后没有关掉"); Snap(); yield return Wait(.3f);
+            SelectTool.Instance.Select(null); DebugHandler.ToggleScreenshotMode(); yield return Wait(.3f);
         }
 
         List<GameObject> tubes;

@@ -103,6 +103,9 @@ python ../test/game.py "column Ladder 0 0 4" "go 爬上去 0 4" "wait 停住 1" 
 | `pool x0 x1 y0 y1` | 砌一个灌满水的池子，让她学会游泳；先用 `air` 降温 |
 | `air x0 x1 y0 y1` | 把测试存档里的热气换成凉快的氧气 |
 | `in Tube x y`、`in Swim x y` | 直接放进管道或水里，之后的 `clip` 也在这里拍 |
+| `switch` | 她在挖砂岩时叫她去拆砖，看日志里会不会换过去、拆完会不会接着挖 |
+| `rest` | 给她几格砂岩去挖，中途叫她休息，看日志里会不会停下、到时间会不会接着挖 |
+| `chat 标签 要说的话` | 选中她，点“说话”，发出这句话，等 15 秒看她的气泡。开着 dsh 时她会真的回答，算进思考次数 |
 | `suit Atmo_Suit` | 换上这件装备，也可以是 `Jet_Suit`、`Oxygen_Mask`；后面不写就只脱掉 |
 | `suit Atmo_Suit Lead_Suit` | 穿的是前一件，画的是后一件。铅服要有 DLC 才造得出来，只能这样看贴图 |
 | `helmet Hide`、`helmet Show` | 摘下、戴上头盔 |

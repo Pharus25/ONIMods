@@ -3,7 +3,7 @@ import { describeState } from './prompt.js'
 
 const text = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }
 
-/** 小人能做的 5 件事，以及写新角色用的 create_character。getBrain 在调用时才取，插件重载后仍然有效。 */
+/** 小人能做的 6 件事，以及写新角色用的 create_character。getBrain 在调用时才取，插件重载后仍然有效。 */
 export function toolSpecs(getBrain) {
   const tool = (name, description, parameters, act) => ({
     name,
@@ -25,14 +25,21 @@ export function toolSpecs(getBrain) {
 
   return [
     tool('look_around', '重新看看自己的状态、周围环境和现在可以做的事。', {},
-      async (brain, _args, signal) => describeState(await brain.bridge.state(signal))),
+      async (brain, _args, signal) => describeState(await brain.bridge.state(signal, brain.canSwitch), brain.canSwitch)),
 
     tool('choose_task', '决定去做一件事。只能选“可以做的事”里列出的编号。', {
       id: { type: 'number', required: true, description: '要做的事的编号' },
     }, async (brain, { id }, signal) => {
       if (!Number.isInteger(id)) return '没有成功：编号必须是整数。'
-      const { chosen } = await brain.bridge.choose(id, signal)
+      const { chosen } = await brain.bridge.choose(id, signal, brain.canSwitch)
       return `你决定去做：${chosen}`
+    }),
+
+    tool('rest', '放下手里的活歇一会儿。只说要休息不会停下来，要用这个。歇着时也会吃饭、睡觉和躲避危险；想提前干活，就用 choose_task 选一件，或把时间填 0。', {
+      seconds: { type: 'number', description: '歇多少秒，30 到 600，一天是 600 秒；0 表示不歇了。默认 120' },
+    }, async (brain, args, signal) => {
+      const { seconds } = await brain.bridge.rest(Math.round(args.seconds ?? 120), signal)
+      return seconds ? `你放下手里的事，打算歇 ${seconds} 秒。` : '你不歇了，准备接着干活。'
     }),
 
     tool('say', '说一句话，会显示在你头顶。', {

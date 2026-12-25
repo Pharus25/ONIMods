@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace AiDupe
 {
@@ -77,6 +78,37 @@ namespace AiDupe
                 }
                 catch (Exception e) { Log.Warn("呼叫 AI 小人时出错：" + e); }
                 finally { Immigration_EndImmigration.Skip = false; }
+            }
+        }
+
+        /// <summary>选中 AI 小人时，菜单里有跟他说话的按钮。</summary>
+        [HarmonyPatch(typeof(MinionIdentity), "OnSpawn")]
+        public static class MinionIdentity_OnSpawn
+        {
+            public static void Postfix(MinionIdentity __instance)
+            {
+                __instance.Subscribe((int)GameHashes.RefreshUserMenu, _ => AddButton(__instance));
+            }
+
+            private static void AddButton(MinionIdentity identity)
+            {
+                if (AiDupeController.Instance == null || !AiDupeController.Instance.IsDupe(identity)) return;
+                Game.Instance.userMenu.AddButton(identity.gameObject, new KIconButtonMenu.ButtonInfo(
+                    "",
+                    "说话",
+                    () => ChatBox.Open(Perception.Plain(identity.GetProperName())),
+                    on_create: SetIcon,
+                    tooltipText: "打字跟他说话，也可以请他去做事。他会用头顶的气泡回答。\n需要打开 DeepSeek Harness。"));
+            }
+
+            /// <summary>这个菜单只认它自己列表里的图标，别的要自己换上。</summary>
+            private static void SetIcon(KIconButtonMenu.ButtonInfo info)
+            {
+                Image image = info.buttonGo.GetComponent<KButton>()?.fgImage;
+                Sprite sprite = Assets.GetSprite("crew_state_chatty");
+                if (image == null || sprite == null) return;
+                image.sprite = sprite;
+                image.gameObject.SetActive(true);
             }
         }
 

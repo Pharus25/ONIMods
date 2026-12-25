@@ -68,9 +68,17 @@ namespace AiDupe
         private static readonly object Gate = new object();
         private static readonly List<JObject> Events = new List<JObject>();
         private static long lastSeq;
+        private static int waiting; // 正在等消息的大脑
+        private static System.DateTime lastPoll;
 
         /// <summary>每次启动游戏都不同，大脑据此知道序号已经重新开始。</summary>
         internal static readonly string Epoch = Guid.NewGuid().ToString("N");
+
+        /// <summary>大脑是否连着。两次来取之间有很短的空档，所以刚走开也算。</summary>
+        internal static bool HasListener
+        {
+            get { lock (Gate) return waiting > 0 || System.DateTime.UtcNow - lastPoll < TimeSpan.FromSeconds(3); }
+        }
 
         internal static void Publish(string type, string text, bool urgent = false)
         {
@@ -87,10 +95,19 @@ namespace AiDupe
             System.DateTime deadline = System.DateTime.UtcNow.AddMilliseconds(waitMs);
             lock (Gate)
             {
-                while (lastSeq <= after)
+                waiting++;
+                try
                 {
-                    int left = (int)(deadline - System.DateTime.UtcNow).TotalMilliseconds;
-                    if (left <= 0 || !Monitor.Wait(Gate, left)) break;
+                    while (lastSeq <= after)
+                    {
+                        int left = (int)(deadline - System.DateTime.UtcNow).TotalMilliseconds;
+                        if (left <= 0 || !Monitor.Wait(Gate, left)) break;
+                    }
+                }
+                finally
+                {
+                    waiting--;
+                    lastPoll = System.DateTime.UtcNow;
                 }
                 var items = new JArray();
                 foreach (JObject e in Events)
@@ -222,10 +239,15 @@ namespace AiDupe
                 case "POST /character":
                     return AiCharacter.Prepare(ReadBody(request));
                 case "GET /state":
-                    return MainThread.Run(() => Controller().Describe());
+                    bool asked = request.QueryString["switch"] == "1";
+                    return MainThread.Run(() => Controller().Describe(asked));
                 case "POST /choose":
-                    int id = ReadBody(request).Value<int?>("id") ?? throw new BridgeException("bad_request", "缺少任务编号 id。");
-                    return MainThread.Run(() => Controller().Choose(id));
+                    JObject choice = ReadBody(request);
+                    int id = choice.Value<int?>("id") ?? throw new BridgeException("bad_request", "缺少任务编号 id。");
+                    return MainThread.Run(() => Controller().Choose(id, choice.Value<bool?>("switch") ?? false));
+                case "POST /rest":
+                    int seconds = ReadBody(request).Value<int?>("seconds") ?? throw new BridgeException("bad_request", "缺少时间 seconds。");
+                    return MainThread.Run(() => Controller().Rest(seconds));
                 case "POST /say":
                     string text = ReadBody(request).Value<string>("text");
                     return MainThread.Run(() => Controller().Say(text));

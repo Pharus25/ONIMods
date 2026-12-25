@@ -65,8 +65,10 @@ class FakeGame {
       return send(200, { ok: true, name: body.name })
     }
     if (!this.dupe) return send(409, { ok: false, code: 'no_dupe', message: '殖民地里现在没有 AI 小人。' })
+    if (url.pathname === '/state') this.lastState = url.search
     if (url.pathname === '/state') return send(200, { ok: true, ...STATE })
     this.calls.push([url.pathname, body])
+    if (url.pathname === '/rest') return send(200, { ok: true, seconds: body.seconds })
     if (url.pathname === '/say') return send(200, { ok: true, said: body.text })
     if (body.id !== 7) return send(409, { ok: false, code: 'task_unavailable', message: '这件事现在做不了了。' })
     return send(200, { ok: true, chosen: '挖掘（砂岩）' })
@@ -139,7 +141,7 @@ test('连上游戏后唤醒小人，说明他是谁和处境，动作传回游�
   const { text } = sessions.prompts[0]
   for (const part of ['你叫Ada', '好奇的人', '说话爱打比方', '怕黑', '【身体】有点饿\n', '不冷不热', 'Max，右边不远处', '编号 7：挖掘（砂岩），右边不远处']) assert.ok(text.includes(part), part)
   assert.ok(!text.includes('尿意'), '没有的数值不显示')
-  assert.deepEqual(game.calls, [['/choose', { id: 7 }], ['/say', { text: '我去挖矿啦' }]])
+  assert.deepEqual(game.calls, [['/choose', { id: 7, switch: false }], ['/say', { text: '我去挖矿啦' }]])
   assert.deepEqual(results, ['你决定去做：挖掘（砂岩）', '你说：“我去挖矿啦”'])
 })
 
@@ -167,6 +169,77 @@ test('普通事件遵守间隔，紧急事件提前', async () => {
   assert.equal(sessions.prompts.length, 1)
   game.publish('breath', '喘不过气', true)
   await until(() => sessions.prompts.length === 2, '紧急思考')
+})
+
+test('玩家说话时不等间隔，马上醒来，并带上能做的事', async () => {
+  launch({ minIntervalSeconds: 60, urgentIntervalSeconds: 60 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('player', '打印舱里传来一个声音，对你说：“去挖矿吧”', true)
+  await until(() => sessions.prompts.length === 2, '听到玩家说话')
+  assert.match(sessions.prompts[1].text, /去挖矿吧[\s\S]*编号 7：挖掘（砂岩）/)
+})
+
+test('只有玩家说话时才能中途换活', async () => {
+  let brain
+  sessions.think = async () => { await runTool(brain, 'choose_task', { id: 7 }) }
+  brain = launch()
+  await until(() => game.calls.length === 1 && !brain.waking, '自己醒来')
+  assert.equal(game.lastState, '')
+  assert.doesNotMatch(sessions.prompts[0].text, /放下手上的事/)
+  game.publish('player', '去挖矿', true)
+  await until(() => game.calls.length === 2 && !brain.waking, '玩家说话')
+  assert.equal(game.lastState, '?switch=1')
+  assert.match(sessions.prompts[1].text, /放下手上的事/)
+  game.publish('free', '做完了')
+  await until(() => game.calls.length === 3 && !brain.waking, '又自己醒来')
+  assert.deepEqual(game.calls.map(([, body]) => body.switch), [false, true, false])
+  brain.onStatus('s1', 'running') // 玩家直接在 dsh 里聊天
+  assert.equal(brain.canSwitch, true)
+  brain.onStatus('s1', 'idle')
+  assert.equal(brain.canSwitch, false)
+})
+
+test('叫他休息时会让身体停下，不写时间就用默认值', async () => {
+  const brain = launch()
+  assert.match(await runTool(brain, 'rest', {}), /歇 120 秒/)
+  assert.match(await runTool(brain, 'rest', { seconds: 0 }), /不歇了/)
+  assert.deepEqual(game.calls, [['/rest', { seconds: 120 }], ['/rest', { seconds: 0 }]])
+})
+
+test('正在思考时玩家说话，想完马上回答', async () => {
+  let release
+  sessions.think = () => new Promise(resolve => { release = resolve })
+  launch({ minIntervalSeconds: 60, urgentIntervalSeconds: 60 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('player', '你好', true)
+  await sleep(100)
+  assert.equal(sessions.prompts.length, 1)
+  release()
+  await until(() => sessions.prompts.length === 2, '回答玩家')
+})
+
+test('唤醒失败时玩家的话不会丢，也不会不停重试', async () => {
+  launch({ urgentIntervalSeconds: 0.2 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  const { create } = sessions
+  let attempts = 0
+  sessions.broken.add('s1')
+  sessions.create = async () => { attempts++; throw new Error('服务没准备好') }
+  game.publish('player', '你好', true)
+  await sleep(500)
+  assert.ok(attempts >= 2 && attempts <= 4, `重试了 ${attempts} 次`)
+  sessions.create = create
+  await until(() => sessions.prompts.length === 2, '恢复后回答')
+  assert.match(sessions.prompts[1].text, /你好/)
+})
+
+test('达到每日上限后玩家说话，会告诉他原因', async () => {
+  launch({ dailyLimit: 1 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  game.publish('player', '你好', true)
+  await until(() => game.calls.length === 1, '说明原因')
+  assert.match(game.calls[0][1].text, /明天再聊/)
+  assert.equal(sessions.prompts.length, 1)
 })
 
 test('达到每日上限后不再调用模型', async () => {
@@ -280,7 +353,7 @@ test('达到每日上限后也不写角色', async () => {
 test('预设只开放该有的工具，且每个工具都存在', () => {
   const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   const allowed = [...patch.matchAll(/allow: \[(.+)\]/g)].map(m => m[1].split(', '))
-  assert.deepEqual(allowed, [['look_around', 'choose_task', 'say', 'remember', 'set_goal'], ['create_character']])
+  assert.deepEqual(allowed, [['look_around', 'choose_task', 'rest', 'say', 'remember', 'set_goal'], ['create_character']])
   assert.deepEqual(toolSpecs(() => null).map(t => t.name).sort(), allowed.flat().sort())
 })
 

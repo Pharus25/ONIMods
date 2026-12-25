@@ -22,8 +22,10 @@ export class Bridge {
     return this.#call('GET', `/events?after=${after}&wait=${POLL_SECONDS * 1000}`, undefined, signal, (POLL_SECONDS + 10) * 1000)
   }
 
-  state(signal) { return this.#call('GET', '/state', undefined, signal) }
-  choose(id, signal) { return this.#call('POST', '/choose', { id }, signal) }
+  /** canSwitch：玩家在跟他说话，也列出要放下手上的事才能做的任务。choose 同理。 */
+  state(signal, canSwitch = false) { return this.#call('GET', canSwitch ? '/state?switch=1' : '/state', undefined, signal) }
+  choose(id, signal, canSwitch = false) { return this.#call('POST', '/choose', { id, switch: canSwitch }, signal) }
+  rest(seconds, signal) { return this.#call('POST', '/rest', { seconds }, signal) }
   prepareCharacter(character, signal) { return this.#call('POST', '/character', character, signal) }
   say(text, signal) { return this.#call('POST', '/say', { text }, signal) }
 

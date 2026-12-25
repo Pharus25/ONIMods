@@ -35,6 +35,38 @@ namespace AiDupe
             }
         }
 
+        /// <summary>
+        /// 除了 Available 的，再加上只因为没有手上的事优先、原版才没列出来的任务。玩家叫他换活时才用。
+        /// </summary>
+        internal static List<Chore.Precondition.Context> AvailableToSwitch(ChoreConsumer consumer)
+        {
+            var extra = new List<Chore.Precondition.Context>();
+            foreach (Chore.Precondition.Context failed in consumer.GetLastPreconditionSnapshot().failedContexts)
+                if (CanSwitch(consumer, failed, out Chore.Precondition.Context context)) extra.Add(context);
+            extra.Sort(Chore.Precondition.Comparer);
+            extra.Reverse();
+            return Available(consumer).Concat(extra).ToList();
+        }
+
+        private static bool CanSwitch(ChoreConsumer consumer, Chore.Precondition.Context failed, out Chore.Precondition.Context context)
+        {
+            context = default;
+            Chore chore = failed.chore;
+            // 下面的重新判定会允许抢别人正在做的、留给别人的活，这里先排除。
+            if (chore == null || chore.isNull || !chore.IsValid() || chore.isComplete || chore.driver != null) return false;
+            if (chore.overrideTarget != null && chore.overrideTarget != consumer) return false;
+            if (chore.masterPriority.priority_class == PriorityScreen.PriorityClass.idle) return false; // 想歇着用休息
+            List<Chore.PreconditionInstance> conditions = chore.GetPreconditions();
+            if (failed.failedPreconditionId < 0 || failed.failedPreconditionId >= conditions.Count) return false;
+            string reason = conditions[failed.failedPreconditionId].condition.id;
+            if (reason != ChorePreconditions.instance.IsMoreSatisfyingEarly.id && reason != ChorePreconditions.instance.IsMoreSatisfyingLate.id) return false;
+
+            // 原版在这一条就停了，后面的条件（够不够得着、会不会做）还没看，要重新判定。
+            context = new Chore.Precondition.Context(chore, failed.consumerState, true, failed.data);
+            context.RunPreconditions();
+            return context.IsSuccess();
+        }
+
         internal static string Label(Chore chore, MinionIdentity dupe)
         {
             string what = Plain(chore.choreType.Name);
@@ -49,7 +81,7 @@ namespace AiDupe
             return target == null || target == dupe.gameObject ? null : target;
         }
 
-        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver)
+        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver, bool canSwitch)
         {
             int cell = Grid.PosToCell(dupe.gameObject);
             Chore current = driver.GetCurrentChore();
@@ -61,7 +93,7 @@ namespace AiDupe
                 ["place"] = DescribePlace(cell),
                 ["people"] = DescribePeople(dupe, cell),
                 ["buildings"] = DescribeBuildings(cell),
-                ["options"] = DescribeOptions(dupe, consumer, cell)
+                ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), cell)
             };
         }
 
@@ -140,11 +172,11 @@ namespace AiDupe
                 .Select(g => g.Count() == 1 ? g.Key : g.Key + " ×" + g.Count()));
         }
 
-        private static JArray DescribeOptions(MinionIdentity dupe, ChoreConsumer consumer, int cell)
+        private static JArray DescribeOptions(MinionIdentity dupe, IEnumerable<Chore.Precondition.Context> available, int cell)
         {
             var options = new JArray();
             var seen = new HashSet<string>();
-            foreach (Chore.Precondition.Context context in Available(consumer))
+            foreach (Chore.Precondition.Context context in available)
             {
                 // 强制任务由身体自己处理，不需要选择。
                 if (context.masterPriority.priority_class == PriorityScreen.PriorityClass.compulsory) continue;

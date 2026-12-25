@@ -6,6 +6,6 @@
     <ONIManagedDir Condition="'$(ONIManagedDir)' == ''">D:\SteamLibrary\steamapps\common\OxygenNotIncluded\OxygenNotIncluded_Data\Managed</ONIManagedDir>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="$(ONIManagedDir)\0Harmony.dll;$(ONIManagedDir)\Assembly-CSharp.dll;$(ONIManagedDir)\Assembly-CSharp-firstpass.dll;$(ONIManagedDir)\UnityEngine.dll;$(ONIManagedDir)\UnityEngine.CoreModule.dll;$(ONIManagedDir)\UnityEngine.ScreenCaptureModule.dll;$(ONIManagedDir)\UnityEngine.UI.dll;$(ONIManagedDir)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(ONIManagedDir)\0Harmony.dll;$(ONIManagedDir)\Assembly-CSharp.dll;$(ONIManagedDir)\Assembly-CSharp-firstpass.dll;$(ONIManagedDir)\UnityEngine.dll;$(ONIManagedDir)\UnityEngine.CoreModule.dll;$(ONIManagedDir)\UnityEngine.ScreenCaptureModule.dll;$(ONIManagedDir)\Unity.TextMeshPro.dll;$(ONIManagedDir)\UnityEngine.UI.dll;$(ONIManagedDir)\UnityEngine.UIModule.dll" Private="false" />
   </ItemGroup>
 </Project>

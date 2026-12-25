@@ -37,7 +37,7 @@ export function describeWhere(where) {
 }
 
 /** 把模组给的状态写成小人能直接感受到的处境。 */
-export function describeState(state) {
+export function describeState(state, canSwitch = false) {
   const { self, time, place } = state
   const lines = [
     `【现在】第 ${time.cycle} 天，${time.night ? '夜里' : '白天'}${time.schedule ? `，日程是“${time.schedule}”` : ''}`,
@@ -53,7 +53,7 @@ export function describeState(state) {
   }
   if (state.buildings.length) lines.push(`【看得见的东西】${state.buildings.join('、')}`)
   lines.push(state.options.length
-    ? `【可以做的事】\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
+    ? `【可以做的事】${canSwitch && state.doing ? '选了会马上放下手上的事，没叫你换就不用换' : ''}\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
     : '【可以做的事】暂时没有')
   return lines.join('\n')
 }
@@ -70,7 +70,7 @@ export function characterPrompt(names) {
  * 每次唤醒时发给模型的完整内容。introduce 表示这是新会话的第一次，要说明他是谁、记得什么。
  * 记忆只在这时发：会话里新记的事已经留在对话中，每次都发只会让会话越来越长。
  */
-export function wakePrompt({ state, events, memory, introduce }) {
+export function wakePrompt({ state, events, memory, introduce, canSwitch }) {
   const { self } = state
   const parts = []
   if (introduce) {
@@ -87,6 +87,6 @@ export function wakePrompt({ state, events, memory, introduce }) {
   }
   if (memory.goal) parts.push(`【你的目标】${memory.goal}`)
   parts.push(`【刚刚】\n${list(events.map(e => e.text))}`)
-  parts.push(describeState(state))
+  parts.push(describeState(state, canSwitch))
   return parts.join('\n\n')
 }

@@ -17,13 +17,14 @@ namespace AiDupe
         private Transform speaker;
         private float hideAt;
 
-        internal void Show(string text, Transform target)
+        /// <summary>不写 seconds 时按字数决定显示多久。</summary>
+        internal void Show(string text, Transform target, float? seconds = null)
         {
             if (panel == null) Build();
             speaker = target;
             label.text = text;
             layout.preferredWidth = Mathf.Min(MaxTextWidth, label.GetPreferredValues(text).x);
-            hideAt = Time.unscaledTime + 4f + text.Length * 0.12f;
+            hideAt = Time.unscaledTime + (seconds ?? 4f + text.Length * 0.12f);
             panel.gameObject.SetActive(true);
             Follow();
         }
