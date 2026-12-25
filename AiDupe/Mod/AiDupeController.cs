@@ -36,6 +36,7 @@ namespace AiDupe
         internal AiSocial Social { get; private set; }
 
         private readonly VitalsWatcher vitals = new VitalsWatcher();
+        private readonly IdleWatcher idle = new IdleWatcher();
         private float nextSlowTick;
 
         private void Awake()
@@ -66,6 +67,7 @@ namespace AiDupe
             {
                 CheckIntent();
                 vitals.Check(dupe);
+                idle.Check(intent == null && IsIdle(driver.GetCurrentChore()));
                 Social.Tick();
             }
         }
@@ -100,6 +102,7 @@ namespace AiDupe
             lastChore = driver.GetCurrentChore();
             lastChoreLabel = lastChore == null ? null : Perception.Label(lastChore, dupe);
             vitals.Reset();
+            idle.Reset();
             Social = new AiSocial(identity);
             Log.Info(identity.GetProperName() + " 是 AI 小人");
         }
@@ -221,6 +224,10 @@ namespace AiDupe
             EventHub.Publish(type, text + label);
         }
 
+        /// <summary>没有事做。换任务的间隙，和闲着时时不时挪到安全的地方也算，不然每挪一次都会重新计时、多思考一次。</summary>
+        private static bool IsIdle(Chore chore) =>
+            chore == null || chore.choreType == Db.Get().ChoreTypes.Idle || chore.choreType == Db.Get().ChoreTypes.MoveToSafety;
+
         private void WatchChore()
         {
             Chore current = driver.GetCurrentChore();
@@ -236,10 +243,41 @@ namespace AiDupe
                 if (ReferenceEquals(current, intent.Chore)) intent.Started = true;
                 CheckIntent();
             }
-            else if (ended != null && !(ended is MeetChore) && ended.choreType != Db.Get().ChoreTypes.Idle)
+            else if (!IsIdle(ended) && !(ended is MeetChore))
             {
                 EventHub.Publish("free", "你刚刚停下手里的事：" + endedLabel);
             }
+        }
+    }
+
+    /// <summary>一直闲着时，每隔一段时间提醒一次。次数有限，免得白白用掉每天的思考次数。</summary>
+    internal sealed class IdleWatcher
+    {
+        private const float Interval = 300f; // 半个周期（游戏秒）
+        private const int Limit = 3;         // 每次闲下来最多提醒几次，做过别的事后重新算
+
+        private float since = -1f;
+        private int reminded;
+
+        internal void Reset()
+        {
+            since = -1f;
+            reminded = 0;
+        }
+
+        internal void Check(bool isIdle)
+        {
+            if (!isIdle)
+            {
+                Reset();
+                return;
+            }
+            float now = GameClock.Instance.GetTime();
+            if (since < 0f) since = now;
+            if (reminded >= Limit || now - since < Interval) return;
+            since = now;
+            reminded++;
+            EventHub.Publish("idle", "你已经闲了好一会儿，没有什么事要做。可以自言自语、想想自己的目标，也可以就这么发呆。");
         }
     }
 
