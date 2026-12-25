@@ -3,7 +3,7 @@ import functools, os, struct, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-import climb, daily, jump, life, moods, motion, operate, work
+import designed
 from dupe import PARTS, part
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Mod', 'anim')
@@ -88,5 +88,5 @@ def art():
 
 if __name__ == '__main__':
     sheet, uv = art()
-    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips(), **operate.clips(), **moods.clips(), **life.clips()}.items()]; save('aidupe_moves', anim=anim(clips))
+    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in designed.clips().items()]; save('aidupe_moves', anim=anim(clips))
     print('图集', sheet.size, '部件', len(uv), '动作', len(clips), '帧', sum(len(c[2]) for c in clips))

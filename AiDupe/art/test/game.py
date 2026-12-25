@@ -46,18 +46,18 @@ def play(steps):
         if re.search(r'\[Shot\]|动作准备好了|\[ERROR', l): print(re.sub(r'^.*?\[(INFO|WARNING|ERROR)\] ', '', l)[:180])
 
 
-def contact(per=8, size=260):
+def contact(per=8, size=260, near=.36):
     tags = {}
     for f in sorted(SHOTS.glob('*.png')): tags.setdefault(f.stem.rsplit('_', 1)[0], []).append(f)
     if not tags: return
     s = Image.new('RGB', (per * size, len(tags) * size)); font = ImageFont.truetype('C:/Windows/Fonts/msyh.ttc', 16)
     for y, (t, fs) in enumerate(sorted(tags.items(), key=lambda q: os.path.getmtime(q[1][0]))):
         for x in range(per):
-            f = fs[round(x * (len(fs) - 1) / (per - 1))]; im = Image.open(f).convert('RGB'); w, h = im.size; r = h * .36
+            f = fs[round(x * (len(fs) - 1) / (per - 1))]; im = Image.open(f).convert('RGB'); w, h = im.size; r = h * near
             c = im.crop((int(w / 2 - r), int(h / 2 - r), int(w / 2 + r), int(h / 2 + r))).resize((size, size)); ImageDraw.Draw(c).text((4, 2), f.stem, font=font, fill=(255, 255, 0)); s.paste(c, (x * size, y * size))
     s.save(OUT / 'shots.png'); print(OUT / 'shots.png')
 
 
 if __name__ == '__main__':
     if len(sys.argv) < 2: sys.exit(__doc__)
-    play(sys.argv[1:]); contact()
+    play(sys.argv[1:]); contact(near=.19 if any(s.startswith('pool') for s in sys.argv) else .36)  # 水里镜头拉得远，多放大一些

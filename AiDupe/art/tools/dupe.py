@@ -16,7 +16,7 @@ PARTS = dict(
     aidupe_torso=[lambda: art.torso(0, False), lambda: art.torso(0, True)],
     aidupe_skirt=[lambda: art.skirt(False, .9), lambda: art.skirt(False, .9, .62), lambda: art.skirt(True, .9, .88), lambda: art.skirt(False, .56)],
     aidupe_sleeve=[lambda: art.sleeve(1), lambda: art.sleeve(3), art.forearm], aidupe_cuff=[lambda: art.lower(0)], aidupe_hand=[functools.partial(art.hand, k) for k in ('fist', 'relax', 'open', 'flat', 'side', 'point', 'thumb')],
-    aidupe_bubble=[art.bubble], aidupe_fx=[functools.partial(art.effect, k) for k in ('sweat', 'tear', 'puff', 'note', 'anger', 'heart')], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)])
+    aidupe_bubble=[art.bubble], aidupe_fx=[functools.partial(art.effect, k) for k in ('sweat', 'tear', 'puff', 'note', 'anger', 'heart')], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)], aidupe_ice=[art.ice, lambda: art.ice(True)])
 HAIR = (1., .75, .5, .55)
 EYES = {0: 0, 8: 2, 12: 2, 21: 2, 25: 2, 37: 2, 42: 2, 9: 3, 38: 3, 18: 4, 20: 4, 32: 4, 39: 4}
 MOUTH = {0: 0, 5: 2, 7: 2, 12: 2, 14: 2, 15: 2, 16: 2, 26: 2, 44: 2, 45: 2, 46: 2, 47: 2, 48: 2, 9: 3, 17: 3, 35: 3, 40: 3, 54: 3, 1: 4, 2: 4, 4: 4, 6: 4, 13: 4, 20: 4, 21: 4, 24: 4, 25: 4, 27: 4, 49: 4, 51: 4, 10: 5, 19: 5, 30: 5, 31: 5, 36: 5}

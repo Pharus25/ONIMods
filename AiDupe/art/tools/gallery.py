@@ -20,12 +20,14 @@ def names():
 OWN = {}
 
 
+def learn(own): OWN.update(own)  # 单独设计的动作，每个进程开始时收到一份
+
+
 def convert(file):
     """一个动作文件里的全部动作：[(动作名, 帧率, 是否单独设计, [帧])]，帧里是 (部件, 帧号, 透明度, 矩阵)。"""
-    import climb, daily, dupe, jump, life, moods, motion, operate, work
+    import climb, dupe, jump
     try: a = kanim.load_anim(file)
     except Exception: return file, []
-    if not OWN: OWN.update({(f.lower(), a): v for (f, a), v in {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips(), **operate.clips(), **moods.clips(), **life.clips()}.items()})
     o = []
     for nm, (rate, fs) in a.items():
         if not any(e['sym'] in dupe.BODY for f in fs for e in f): continue
@@ -38,9 +40,10 @@ def convert(file):
 
 def main(out):
     from PIL import Image
-    import pack
+    import designed, pack
+    own = {(f.lower(), a): v for (f, a), v in designed.clips().items()}
     label = names(); files = sorted(set(m.decode() for m in re.findall(rb'(anim_[a-z0-9_]*)_anim', kanim.M[:])))
-    with ProcessPoolExecutor(6) as ex: got = [g for g in ex.map(convert, files, chunksize=6) if g[1]]
+    with ProcessPoolExecutor(6, initializer=learn, initargs=(own,)) as ex: got = [g for g in ex.map(convert, files, chunksize=6) if g[1]]
     sheet, uv = pack.atlas(); keys = list(uv); at = {k: i for i, k in enumerate(keys)}; W, H = sheet.size
     parts = [[round(v, 3) for v in (cx - w / 2, cy - h / 2, w, h, u0 * W, v0 * H, (u1 - u0) * W, (v1 - v0) * H)] for cx, cy, w, h, u0, v0, u1, v1 in (uv[k] for k in keys)]
     P, A, M, L, G = [], [], [], [], []; miss = []

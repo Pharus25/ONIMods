@@ -104,11 +104,12 @@ namespace AiDupeShot
         int Cell(string x, string y) => Grid.OffsetCell(home, int.Parse(x), int.Parse(y));
         void Heal() { var hp = d.GetComponent<Health>(); hp.hitPoints = hp.maxHitPoints; }
         /// <summary>跳到别的格子时人物的位置到最后才变，身体是动作自己挪过去的，所以镜头对着头的位置。</summary>
-        void Look(float size = 2.3f)
+        float zoom = 2.3f;
+        void Look()
         {
             Vector3 p = d.transform.GetPosition() + Vector3.up * .8f;
             if (nav.IsMoving()) { Vector3 h = k.GetSymbolTransform("snapto_headfx", out bool seen).GetColumn(3); if (seen) p = new Vector3(h.x, h.y - .3f, p.z); }
-            CameraController.Instance.SnapTo(p, size);
+            CameraController.Instance.SnapTo(p, zoom);
         }
 
         IEnumerator Step(string[] s)
@@ -149,8 +150,22 @@ namespace AiDupeShot
                     var brick = Assets.GetBuildingDef("Tile");
                     for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (!Grid.Solid[c]) brick.Build(c, Orientation.Neutral, null, brick.DefaultElements(), 293f, false); }
                     yield return Wait(1f); break;
+                case "air":  // air x0 x1 y0 y1：换成凉快的氧气，把测试存档里的热气赶走
+                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) { int c = Grid.OffsetCell(home, x, y); if (!Grid.Solid[c]) SimMessages.ReplaceElement(c, SimHashes.Oxygen, CellEventLogger.Instance.DebugTool, 1.8f, 295f); }
+                    yield return Wait(.5f); break;
+                case "pool": zoom = 4.5f;  // 镜头太近时游戏会把液体画成一片黑
+                    // pool x0 x1 y0 y1：灌满水，顺便让她学会游泳。池底和两边自动砌上不传热的中子物质，不然水会被测试存档烫开
+                    for (int x = int.Parse(s[1]) - 1; x <= int.Parse(s[2]) + 1; x++) for (int y = int.Parse(s[3]) - 1; y <= int.Parse(s[4]); y++) if (y < int.Parse(s[3]) || x < int.Parse(s[1]) || x > int.Parse(s[2])) SimMessages.ReplaceElement(Grid.OffsetCell(home, x, y), SimHashes.Unobtanium, CellEventLogger.Instance.DebugTool, 1000f, 295f);
+                    yield return Wait(.5f);
+                    for (int x = int.Parse(s[1]); x <= int.Parse(s[2]); x++) for (int y = int.Parse(s[3]); y <= int.Parse(s[4]); y++) SimMessages.ReplaceElement(Grid.OffsetCell(home, x, y), SimHashes.Water, CellEventLogger.Instance.DebugTool, 1000f, 300f);
+                    foreach (var sk in Db.Get().Skills.resources.Where(q => q.perks.Any(p => p.Id.Contains("Swim")))) { Say("  学会 " + sk.Id); d.GetComponent<MinionResume>().MasterSkill(sk.Id); }
+                    yield return Wait(1f); for (int y = int.Parse(s[4]) + 1; y >= int.Parse(s[3]) - 1; y--) { int c = Grid.OffsetCell(home, int.Parse(s[1]) + 1, y); Say($"  池子 y={y} {Grid.Element[c].id} {Grid.Mass[c]:0} 千克 {Grid.Temperature[c] - 273:0} 度"); }
+                    break;
+                case "tube": Tube(s.Skip(1).Select(int.Parse).ToArray()); yield return Wait(2f); Say($"  管道有 {tubes.Count(g => g != null)} / {tubes.Count} 段，{tubes.Count(g => g != null && Grid.HasTube[Grid.PosToCell(g)])} 段能走"); break;  // tube x y x y …：沿着这些拐点铺一条运输管道
+                case "in":  // in Tube x y：直接放进管道（Tube）或水里（Swim），之后的 clip 也在这里拍
+                    stance = (NavType)Enum.Parse(typeof(NavType), s[1]); at = Grid.CellToPosCBC(Cell(s[2], s[3]), Grid.SceneLayer.Move); d.transform.SetPosition(at); nav.SetCurrentNavType(stance); yield return Wait(1f); break;
                 case "fall": yield return Fall(s[1], Cell(s[2], s[3])); break;  // fall 标签 x y：放到半空中，让她自己掉下来
-                case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole
+                case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole；放进水里或管道里用 in
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
                 case "wait": yield return Film(s[1], F(s[2]), null); break;  // wait 标签 秒
                 case "clip": yield return Clip(s[1], Assets.GetAnim(s[2] + "_kanim"), s[3], F(s[4])); break;  // clip 标签 anim_文件 动作 秒：摆拍，循环播放
@@ -178,6 +193,24 @@ namespace AiDupeShot
                 while (Now < next) { if (each != null && !each()) break; yield return null; }
             }
             Say($"  {tag} 共 {n} 张，光照 {Grid.LightIntensity[Grid.PosToCell(d)]} 勒克斯");
+        }
+
+        List<GameObject> tubes;
+        void Tube(int[] p)
+        {
+            var cells = new List<int> { Grid.OffsetCell(home, p[0], p[1]) }; var def = Assets.GetBuildingDef("TravelTube");
+            for (int i = 2; i < p.Length; i += 2)
+            {
+                int end = Grid.OffsetCell(home, p[i], p[i + 1]), dx = Math.Sign(p[i] - p[i - 2]), dy = Math.Sign(p[i + 1] - p[i - 1]);
+                while (cells[cells.Count - 1] != end) cells.Add(Grid.OffsetCell(cells[cells.Count - 1], dx, dy));
+            }
+            var made = cells.Select(c => def.Build(c, Orientation.Neutral, null, new List<Tag> { SimHashes.Steel.CreateTag() }, 293f, false)).ToList(); tubes = made;  // 用钢，测试存档太热，塑料的会化掉
+            for (int i = 0; i < cells.Count; i++)
+            {
+                UtilityConnections q = 0;
+                foreach (int j in new[] { i - 1, i + 1 }) if (j >= 0 && j < cells.Count) q |= UtilityConnectionsExtensions.DirectionFromToCell(cells[i], cells[j]);
+                made[i].GetComponent<KAnimGraphTileVisualizer>().UpdateConnections(q); made[i].GetComponent<KAnimGraphTileVisualizer>().Refresh();
+            }
         }
 
         IEnumerator Go(string tag, int c)
@@ -227,8 +260,10 @@ namespace AiDupeShot
             if (g == null) { Say("FAIL 附近放不下 " + id + "：" + why); yield break; }
             yield return Wait(.6f);
             var wk = g.GetComponents<Workable>().FirstOrDefault(w => kind != null ? w.GetType().Name == kind : w.overrideAnims != null && w.overrideAnims.Any(f => f != null && f.name.StartsWith("anim_interacts")));
+            // 娱乐设施的工作挂在机器旁边另建的物体上（每个座位一个），动作要用的时候才定
+            if (wk == null) wk = UnityEngine.Object.FindObjectsOfType<Workable>().Where(w => w.GetType().Name == (kind ?? id + "Workable") && ((Vector2)(w.transform.position - g.transform.position)).magnitude < 6f).OrderBy(w => ((Vector2)(w.transform.position - g.transform.position)).magnitude).FirstOrDefault();
             if (wk == null) { Say("FAIL 这台机器上找不到带动作的工作：" + string.Join(",", g.GetComponents<Workable>().Select(w => w.GetType().Name))); yield break; }
-            d.transform.SetPosition(Grid.CellToPosCBC(Grid.PosToCell(g), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); Say("  " + wk.GetType().Name);
+            d.transform.SetPosition(Grid.CellToPosCBC(Grid.PosToCell(wk), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); Say("  " + wk.GetType().Name);
             yield return Use(tag, wk, sec);
             Util.KDestroyGameObject(g); yield return Wait(.2f); d.transform.SetPosition(at);
         }
@@ -260,13 +295,13 @@ namespace AiDupeShot
         IEnumerator Use(string tag, Workable wk, float sec)
         {
             var w = d.GetComponent<WorkerBase>(); float a = Now; bool stop = false;
-            w.StartWork(new WorkerBase.StartWorkInfo(wk)); var p = d.transform.GetPosition();  // 开始工作时游戏会给她换前后层次，所以要在这之后记位置
+            w.StartWork(new WorkerBase.StartWorkInfo(wk)); var p = d.transform.GetPosition();  // 开始工作时、进浴缸和风洞时游戏会给她换前后层次（z），所以只按住 x、y
             yield return Film(tag, sec + 1f, () =>
             {
                 if (stop) return true;
                 if (wk == null || w.GetWorkable() == null) { Say("  工作提前结束"); stop = true; }
                 else if (Now - a > sec) { w.StopWork(); stop = true; }
-                else { d.transform.SetPosition(p); if (!(wk is Diggable)) wk.WorkTimeRemaining = 1000f; w.Work(Time.deltaTime); }
+                else { p.z = d.transform.GetPosition().z; d.transform.SetPosition(p); if (!(wk is Diggable)) wk.WorkTimeRemaining = 1000f; w.Work(Time.deltaTime); }
                 return true;
             });
         }

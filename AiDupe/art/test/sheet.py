@@ -27,9 +27,7 @@ def shot(els, kind, cells, size, origin, scale, src):
     o.alpha_composite(draw(els, src, size=size, origin=origin, scale=scale)); return o.convert('RGB')
 
 
-def designed():
-    import climb, daily, jump, life, moods, motion, operate, work
-    return {**motion.clips(), **daily.clips(), **work.clips(), **climb.clips(), **jump.clips(), **operate.clips(), **moods.clips(), **life.clips()}
+def designed(): import designed as d; return d.clips()
 
 
 def row(a):

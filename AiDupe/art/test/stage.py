@@ -17,7 +17,11 @@ file_of = lambda name: name if name.startswith('anim_') else 'anim_interacts_' +
 # 动作文件 -> 机器自己的动画；没写的同名，None 是游戏文件里没有
 MACHINE = {'algae_terarrium': 'algaefarm', 'bottle_emptier': 'bottle_emptier_liquid_conduit', 'bottler': 'liquid_bottler', 'chemistrylab': 'chemistry_lab', 'cookstation_gourtmet': 'cookstation_gourmet', 'dumpable': None, 'icefan': 'fanice', 'liquidfan': 'fanliquid', 'musher': 'microbemusher',
            'washbasin': 'wash_basin', 'ore_scrubber': 'orescrubber', 'research2': 'research_center2', 'neuralvacillator': 'vacillator_charge', 'hqbase_skill_upgrade': 'hqbase', 'research_unlock': None, 'anim_mop_dirtywater': None, 'anim_skills_upgrade': None, 'anim_hat': None,
-           'oil_cap': 'geyser_oil_cap', 'plywoodpress': None, 'suit_fabricator': 'suit_maker', 'suitrecharger': None}
+           'oil_cap': 'geyser_oil_cap', 'plywoodpress': None, 'suit_fabricator': 'suit_maker', 'suitrecharger': None,
+           'med_cot_doctor': 'medical_cot', 'med_cot_sick': 'medical_cot', 'anim_healing_bed': 'medical_cot', 'medical_bed': 'bed_medical', 'medical_bed_doctor': 'bed_medical', 'treatment_chair_doctor': 'treatment_chair', 'treatment_chair_sick': 'treatment_chair',
+           'arcade_cabinet_playerone': 'arcade_cabinet', 'arcade_cabinet_playertwo': 'arcade_cabinet', 'mechanical_surfboard2': 'mechanical_surfboard', 'mechanical_surfboard3': 'mechanical_surfboard', 'phonobox_danceone': None, 'phonobox_dancetwo': None, 'phonobox_dancethree': None,
+           'windtunnel_left': 'wind_tunnel', 'windtunnel_center': 'wind_tunnel', 'windtunnel_right': 'wind_tunnel', 'balloon_artist': None, 'balloon_receiver': None, 'shearingstation': 'shearing_station', 'locker': 'setpiece_locker', 'portal': 'hqbase', 'doorknock': None, 'fossils_small': None}
+SHIFT = dict.fromkeys(('medical_bed', 'medical_bed_doctor', 'masseur', 'masseur_balloon'), 100)  # 宽两格的床，游戏里机器比小人站的格子靠右半格
 BG = (225, 228, 232, 255); PROPS = {}
 
 
@@ -38,9 +42,9 @@ class Both:
 
 
 def machine(name, clip, k):
-    m = MACHINE.get(name, name)
+    m = MACHINE.get(name, None if name.startswith('anim_') else name)
     if m is None: return [], [], None
-    a = kanim.load_anim(m); c = a.get(clip) or a.get('working_loop' if clip not in ('salt_pre', 'salt_loop', 'salt_pst') else 'off') or next(iter(a.values())); els = c[1][k % len(c[1])] if len(c[1]) > 1 else c[1][0]; fg = lambda e: e['sym'].endswith('_fg')
+    a = kanim.load_anim(m); c = a.get(clip) or a.get('working_loop' if clip not in ('salt_pre', 'salt_loop', 'salt_pst') else 'off') or next(iter(a.values())); els = c[1][k % len(c[1])] if len(c[1]) > 1 else c[1][0]; dx = SHIFT.get(name, 0); els = [dict(e, m=(*e['m'][:4], e['m'][4] + dx, e['m'][5])) for e in els] if dx else els; fg = lambda e: e['sym'].endswith('_fg')
     return [e for e in els if not fg(e)], [e for e in els if fg(e)], Original({e['sym']: (m, e['sym']) for e in els})
 
 
@@ -75,7 +79,7 @@ def cell(a):
 
 def gif(out, names, size=220, cols=4, total=240):
     """python stage.py 输出名 --gif 机器 机器 ...：几台机器一起动的动图，给用户看效果用。"""
-    import life, operate; D = {**operate.clips(names), **life.clips()}
+    import life, medic, operate; D = {**operate.clips([n for n in names if n not in medic.NAMES]), **life.clips(), **medic.clips()}
     with ProcessPoolExecutor(8) as q: R = list(q.map(cell, [(n, {k: v for k, v in D.items() if k[0] == file_of(n)}, size, total) for n in names]))
     fr = []
     for t in range(len(R[0])):
@@ -97,8 +101,11 @@ def main(argv):
         else: ps.append(x)
     out, *ps = ps; D = {}
     if new:
-        try: import life, operate; L = life.clips() if any(p.split('.')[0] in life.NAMES for p in ps) else {}; D = {**operate.clips([p.split('.')[0] for p in ps]), **L}
-        except ImportError: pass
+        import life, medic, operate; ns = [p.split('.')[0] for p in ps]; D = {**operate.clips([x for x in ns if x not in medic.NAMES]), **(life.clips() if any(x in life.NAMES for x in ns) else {})}
+        for x in ns: D.update({(file_of(x), k): v for k, v in medic.build(x).items()} if x in medic.NAMES else {})
+        import play, stress, ranch, rest
+        for m in (play, stress, ranch, rest):
+            for x in ns: D.update({(file_of(x), k): v for k, v in m.build(x).items()} if x in m.NAMES else {})
     J = []
     for p in ps:
         name, _, pat = p.partition('.'); a = kanim.load_anim(file_of(name))

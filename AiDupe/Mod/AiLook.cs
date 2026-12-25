@@ -7,7 +7,7 @@ namespace AiDupe
 {
     /// <summary>
     /// AI 小人的动作。游戏载入动画时，给每个原版小人动作生成一份换成新部件的副本；
-    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）、爬梯子、滑杆（climb.py）、跳跃、掉落（jump.py）、操作机器（operate.py）、各种状态的待机和走跑（moods.py）、日常互动（life.py）用单独设计的。原版动作本身不变，别的小人不受影响。
+    /// 待机、走路、跑步（art/tools/motion.py）、睡觉、吃饭（daily.py）、挖掘、建造（work.py）、爬梯子、滑杆（climb.py）、跳跃、掉落（jump.py）、操作机器（operate.py）、各种状态的待机和走跑（moods.py）、日常互动（life.py）、游泳（swim.py）、运输管道（tube.py）、表情和反应（emotes.py）、医疗和受伤（medic.py）用单独设计的。原版动作本身不变，别的小人不受影响。
     /// </summary>
     internal static class AiAnims
     {
