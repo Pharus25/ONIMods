@@ -26,11 +26,12 @@ export function toolSpecs(getBrain) {
     tool('look_around', '重新看看自己的状态、周围环境和现在可以做的事。', {},
       (brain, _args, signal) => brain.look(signal)),
 
-    tool('choose_task', '决定去做一件事。只能选“可以做的事”里列出的编号。', {
+    tool('choose_task', '决定去做一件事。只能选“可以做的事”里列出的编号。选了要先问过的，就是去问照看殖民地的人，同意后身体才会去造。', {
       id: { type: 'number', required: true, description: '要做的事的编号' },
     }, async (brain, { id }, signal) => {
       if (!Number.isInteger(id)) return '没有成功：编号必须是整数。'
-      const { chosen } = await brain.bridge.choose(id, signal, brain.canSwitch)
+      const { chosen, asked } = await brain.bridge.choose(id, signal, brain.canSwitch)
+      if (asked) return `你去问能不能${asked}了，现在等对方答复，还没有开始造。先做别的吧。`
       return `你决定去做：${chosen}`
     }),
 

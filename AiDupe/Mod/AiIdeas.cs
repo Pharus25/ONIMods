@@ -16,6 +16,8 @@ namespace AiDupe
         internal int Cell;
         internal GameObject Target;  // 植物或地上的东西，挖掘和建造没有
         internal BuildingDef Def;    // 要造什么，只有建造有
+        internal List<int> Cells;    // 打算造在哪些格，只有建造有。梯子从下往上，别的只有一格
+        internal int Goal = Grid.InvalidCell; // 接梯子是想上到哪里
         internal int Cost;           // 走过去要多远
 
         internal string Label => (Kind == Kinds.Dig ? "挖" : Kind == Kinds.Harvest ? "收野生的" : Kind == Kinds.Sweep ? "收拾地上的" : "造") + Name;
@@ -30,7 +32,7 @@ namespace AiDupe
     internal sealed class AiIdeas
     {
         private const int DailyLimit = 12;          // 每个周期最多自己下几次单
-        private const int DailyBuilds = 3;          // 其中最多造几次东西，一架梯子算一次
+        private const int DailyBuilds = 3;          // 其中最多问几次能不能造东西，一架梯子算一次
         private const int MaxDigs = 4, MaxOthers = 2; // 每种最多列几件
         private const float Coldest = 253f, Hottest = 318f; // 零下 20 度到 45 度，超出就不去
         private const int TooHard = 150;            // 这么硬的（例如深渊晶石）留给玩家决定
@@ -81,14 +83,14 @@ namespace AiDupe
 
         // ---- 给他看的 ----
 
-        /// <summary>现在可以自己找来做的事，同类只列最近的一处。</summary>
-        internal IEnumerable<Idea> Offer()
+        /// <summary>现在可以自己找来做的事，同类只列最近的一处。一次只问一样能不能造，等答复和正在造时不再提别的。</summary>
+        internal IEnumerable<Idea> Offer(bool mayAskToBuild)
         {
             NewDay();
             var next = new Dictionary<string, Idea>();
             if (placed < DailyLimit)
             {
-                foreach (Idea idea in FindAll().Where(i => i.Kind != Idea.Kinds.Build || built < DailyBuilds).OrderBy(i => i.Cost).GroupBy(i => i.Label).Select(g => g.First())
+                foreach (Idea idea in FindAll().Where(i => i.Kind != Idea.Kinds.Build || mayAskToBuild && built < DailyBuilds).OrderBy(i => i.Cost).GroupBy(i => i.Label).Select(g => g.First())
                              .GroupBy(i => i.Kind).SelectMany(g => g.Take(g.Key == Idea.Kinds.Build ? int.MaxValue : g.Key == Idea.Kinds.Dig ? MaxDigs : MaxOthers)))
                 {
                     // 同一处一直用同一个编号，他想的时候再看一眼也不会变。
@@ -107,8 +109,8 @@ namespace AiDupe
         internal bool StillGood(Idea idea) =>
             idea.Kind == Idea.Kinds.Build ? MayWork && builds.StillGood(idea) : FindAll().Any(i => i.Key == idea.Key);
 
-        /// <summary>做完一处，接着做最近的同一种。大堆的东西一次搬不完，可以再搬；收过的植物不能再收；造东西只有梯子会接着造。</summary>
-        internal Idea Next(Idea done) => done.Kind == Idea.Kinds.Build && done.Def.PrefabID != LadderConfig.ID ? null : FindAll()
+        /// <summary>做完一处，接着做最近的同一种。大堆的东西一次搬不完，可以再搬；收过的植物不能再收；造东西只造玩家同意过的那几格。</summary>
+        internal Idea Next(Idea done) => done.Kind == Idea.Kinds.Build ? MayWork ? builds.Next(done) : null : FindAll()
             .Where(i => i.IsLike(done) && (i.Kind != Idea.Kinds.Harvest || i.Key != done.Key)).OrderBy(i => i.Cost).FirstOrDefault();
 
         internal void CountPlaced(Idea idea)
@@ -119,7 +121,14 @@ namespace AiDupe
 
         internal List<Tag> MaterialsFor(Idea idea) => idea.Def == null ? null : builds.Materials(idea.Def);
 
-        internal void Refuse(Idea idea) => refused.Add(idea.Key);
+        /// <summary>玩家同意以后再看一眼那个地方。放蓝图不用等到工作时间，到时候他自然会去造。</summary>
+        internal bool CanStillBuild(Idea idea) => Enabled && builds.StillGood(idea);
+
+        internal void Refuse(Idea idea)
+        {
+            NewDay(); // 刚过午夜时，不要马上又被清掉
+            refused.Add(idea.Key);
+        }
 
         private void NewDay()
         {

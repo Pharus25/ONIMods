@@ -81,7 +81,7 @@ namespace AiDupe
             return target == null || target == dupe.gameObject ? null : target;
         }
 
-        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver, AiIdeas ideas, bool canSwitch)
+        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver, IEnumerable<Idea> ideas, bool canSwitch)
         {
             int cell = Grid.PosToCell(dupe.gameObject);
             Chore current = driver.GetCurrentChore();
@@ -96,7 +96,7 @@ namespace AiDupe
                 ["people"] = DescribePeople(dupe, cell),
                 ["buildings"] = buildings,
                 ["moreBuildings"] = more,
-                ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), ideas.Offer(), cell)
+                ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), ideas, cell)
             };
         }
 
@@ -206,7 +206,7 @@ namespace AiDupe
                 if (options.Count == MaxOptions) break;
             }
             foreach (Idea idea in ideas)
-                options.Add(new JObject { ["id"] = idea.Id, ["what"] = idea.Label, ["where"] = Direction(cell, idea.Cell), ["own"] = true });
+                options.Add(new JObject { ["id"] = idea.Id, ["what"] = idea.Label, ["where"] = Direction(cell, idea.Cell), ["own"] = true, ["ask"] = idea.Kind == Idea.Kinds.Build });
             return options;
         }
 

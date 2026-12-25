@@ -299,9 +299,16 @@ test('他走远了会说明看到的不同是因为换了地方，没走远就�
 })
 
 test('自己找到的活标明是自己的想法，别人安排的不标', () => {
-  const options = [...STATE.options, { id: 8, what: '挖铜矿', where: '左8格', own: true }, { id: 9, what: '造梯子', own: true }]
+  const options = [...STATE.options, { id: 8, what: '挖铜矿', where: '左8格', own: true }, { id: 9, what: '造梯子', own: true, ask: true }]
   const text = describeState({ ...STATE, options })
-  assert.match(text, /编号 7：挖掘（砂岩），右边不远处\n- 编号 8：挖铜矿（你自己的想法），左边，有点远\n- 编号 9：造梯子（你自己的想法）$/)
+  assert.match(text, /编号 7：挖掘（砂岩），右边不远处\n- 编号 8：挖铜矿（你自己的想法），左边，有点远\n- 编号 9：造梯子（你自己的想法，要先问过才能造）$/)
+})
+
+test('想造东西是先去问，等答复时知道还不能造', async () => {
+  const brain = { canSwitch: false, bridge: { choose: async () => ({ asked: '造床铺' }) } }
+  assert.match(await runTool(brain, 'choose_task', { id: 9 }), /^你去问能不能造床铺了，现在等对方答复，还没有开始造/)
+  assert.match(describeState({ ...STATE, asking: '造床铺' }), /【在等答复】你问过照看殖民地的人能不能造床铺，对方还没回答/)
+  assert.doesNotMatch(describeState(STATE), /等答复/)
 })
 
 test('看得见的东西写明只是附近的，列不完时说还有', () => {

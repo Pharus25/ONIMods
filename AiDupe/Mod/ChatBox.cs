@@ -83,6 +83,7 @@ namespace AiDupe
                 waitUntil = 0f;
                 talk.text = Prompt;
             }
+            if (hint.color != Problem && hint.text != HelpNow) hint.text = HelpNow;
             if (closing)
             {
                 if (!Input.GetKey(KeyCode.Escape)) Deactivate();
@@ -119,11 +120,15 @@ namespace AiDupe
                 Show(AiDupeController.Thinking);
                 waitUntil = Time.unscaledTime + AiDupeController.ThinkingSeconds;
             }
-            hint.text = problem ?? Help;
+            hint.text = problem ?? HelpNow;
             hint.color = problem == null ? Faint : Problem;
         }
 
         // ---- 界面 ----
+
+        /// <summary>他在等答复时，告诉玩家怎么回答才算数。</summary>
+        private static string HelpNow => AiDupeController.Instance?.Asking is string asking
+            ? "他想" + asking + "：发送“" + AiDupeController.Yes + "”或“" + AiDupeController.No + "”就算答复。" + Help : Help;
 
         private string Prompt => "对" + dupeName + "说：";
 

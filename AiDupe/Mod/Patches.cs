@@ -96,8 +96,8 @@ namespace AiDupe
                     },
                     on_create: info => SetIcon(info, "icon_errand_dig"),
                     tooltipText: on
-                        ? "AI 小人现在会自己在身边找活干：挖矿、收野生作物、收拾地上的东西，造床、餐桌、梯子、灯和装饰。\n点一下，他就只做你安排的活。"
-                        : "AI 小人现在只做你安排的活。\n点一下，他会自己在身边找活干：挖矿、收野生作物、收拾地上的东西，造床、餐桌、梯子、灯和装饰。"));
+                        ? "AI 小人现在会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。\n点一下，他就只做你安排的活。"
+                        : "AI 小人现在只做你安排的活。\n点一下，他会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。"));
             }
 
             private static void Call(Telepad telepad)
@@ -132,6 +132,16 @@ namespace AiDupe
                     () => ChatBox.Open(Perception.Plain(identity.GetProperName())),
                     on_create: info => SetIcon(info, "crew_state_chatty"),
                     tooltipText: "打字跟他说话，也可以请他去做事。他会用头顶的气泡回答。\n需要打开 DeepSeek Harness。"));
+                string asking = AiDupeController.Instance.Asking;
+                if (asking == null) return;
+                AddAnswer(identity, AiDupeController.Yes + asking, "icon_errand_toggle", true, "放下蓝图，他自己运料、动手造。\n淡黄色的虚影就是他想造的位置。");
+                AddAnswer(identity, AiDupeController.No, "action_cancel", false, "他想" + asking + "。\n点一下，他今天不会再提。");
+            }
+
+            private static void AddAnswer(MinionIdentity identity, string text, string icon, bool yes, string tooltip)
+            {
+                Game.Instance.userMenu.AddButton(identity.gameObject, new KIconButtonMenu.ButtonInfo(
+                    "", text, () => AiDupeController.Instance?.Answer(yes), on_create: info => SetIcon(info, icon), tooltipText: tooltip));
             }
         }
 

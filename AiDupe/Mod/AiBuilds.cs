@@ -6,7 +6,7 @@ namespace AiDupe
 {
     /// <summary>
     /// 他可以自己想造的东西：床、餐桌、梯子、灯、装饰，放错了也不要紧。
-    /// 造什么由他选，这里检查科技、材料和数量，再挑好位置。
+    /// 造什么由他选，这里检查科技、材料和数量，再挑好位置，玩家同意了才造。
     /// </summary>
     internal sealed class AiBuilds
     {
@@ -52,6 +52,14 @@ namespace AiDupe
 
         /// <summary>还能不能造在原来挑好的地方。</summary>
         internal bool StillGood(Idea idea) => Permitted && CanFit(idea.Def, idea.Cell) && Materials(idea.Def) != null;
+
+        /// <summary>梯子接着往上造玩家同意过的下一格，上得去了就停。别的造一件就够。</summary>
+        internal Idea Next(Idea done)
+        {
+            int next = done.Cells.IndexOf(done.Cell) + 1;
+            if (next >= done.Cells.Count || navigator.CanReach(done.Goal) || !CanFit(done.Def, done.Cells[next])) return null;
+            return new Idea { Kind = done.Kind, Def = done.Def, Name = done.Name, Cell = done.Cells[next], Cells = done.Cells, Goal = done.Goal };
+        }
 
         private bool Permitted => consumer.IsPermittedOrEnabled(Db.Get().ChoreTypes.Build, null)
                                   && consumer.IsPermittedOrEnabled(Db.Get().ChoreTypes.BuildFetch, null);
@@ -108,20 +116,19 @@ namespace AiDupe
             int fewest = int.MaxValue;
             foreach (int bottom in floor.OrderBy(c => navigator.GetNavigationCost(c)))
             {
-                int missing = 0, first = Grid.InvalidCell;
-                for (int up = 0, cell = bottom; up <= MaxClimb && missing < fewest; up++, cell = Grid.CellAbove(cell))
+                var missing = new List<int>();
+                for (int up = 0, cell = bottom; up <= MaxClimb && missing.Count < fewest; up++, cell = Grid.CellAbove(cell))
                 {
                     if (!Perception.InSight(Grid.PosToCell(dupe.gameObject), cell) || !AiIdeas.IsOpen(cell)) break;
                     if (!HasLadder(cell))
                     {
                         // 高处的站在下面的梯子上造，所以只有第一格要现在就够得着。
-                        if (first == Grid.InvalidCell ? !CanFit(def, cell) : !IsFree(def, cell)) break;
-                        missing++;
-                        if (first == Grid.InvalidCell) first = cell;
+                        if (missing.Count == 0 ? !CanFit(def, cell) : !IsFree(def, cell)) break;
+                        missing.Add(cell);
                     }
-                    if (missing == 0 || missing > AiDupeController.MaxInARow || !LeadsSomewhere(cell)) continue;
-                    fewest = missing;
-                    best = new Idea { Kind = Idea.Kinds.Build, Def = def, Name = Perception.Plain(def.Name), Cell = first, Cost = navigator.GetNavigationCost(bottom) };
+                    if (missing.Count == 0 || missing.Count > AiDupeController.MaxInARow || !LeadsSomewhere(cell, out int goal)) continue;
+                    fewest = missing.Count;
+                    best = new Idea { Kind = Idea.Kinds.Build, Def = def, Name = Perception.Plain(def.Name), Cell = missing[0], Cells = missing, Goal = goal, Cost = navigator.GetNavigationCost(bottom) };
                     break;
                 }
             }
@@ -129,13 +136,20 @@ namespace AiDupe
         }
 
         /// <summary>从这一格往旁边走，能站到现在上不去的地方，而且不只一格宽。</summary>
-        private bool LeadsSomewhere(int cell) => new[] { -1, 1 }.Any(side =>
-            new[] { 1, 2 }.All(step =>
+        private bool LeadsSomewhere(int cell, out int goal)
+        {
+            foreach (int side in new[] { -1, 1 })
             {
-                int stand = Grid.OffsetCell(cell, side * step, 0);
-                return AiIdeas.IsOpen(stand) && AiIdeas.IsOpen(Grid.CellAbove(stand)) && Grid.IsVisible(stand) && Grid.Solid[Grid.CellBelow(stand)]
-                       && !Grid.Element[stand].IsLiquid && AiIdeas.GoodTemperature(stand) && !navigator.CanReach(stand);
-            }));
+                goal = Grid.OffsetCell(cell, side, 0);
+                if (IsOutOfReach(goal) && IsOutOfReach(Grid.OffsetCell(cell, side * 2, 0))) return true;
+            }
+            goal = Grid.InvalidCell;
+            return false;
+        }
+
+        private bool IsOutOfReach(int stand) =>
+            AiIdeas.IsOpen(stand) && AiIdeas.IsOpen(Grid.CellAbove(stand)) && Grid.IsVisible(stand) && Grid.Solid[Grid.CellBelow(stand)]
+            && !Grid.Element[stand].IsLiquid && AiIdeas.GoodTemperature(stand) && !navigator.CanReach(stand);
 
         private static bool HasLadder(int cell)
         {
@@ -189,7 +203,7 @@ namespace AiDupe
         {
             foreach (int cell in spots)
                 if (CanFit(def, cell))
-                    return new Idea { Kind = Idea.Kinds.Build, Def = def, Name = Perception.Plain(def.Name), Cell = cell, Cost = CostToBuild(cell) };
+                    return new Idea { Kind = Idea.Kinds.Build, Def = def, Name = Perception.Plain(def.Name), Cell = cell, Cells = new List<int> { cell }, Cost = CostToBuild(cell) };
             return null;
         }
 

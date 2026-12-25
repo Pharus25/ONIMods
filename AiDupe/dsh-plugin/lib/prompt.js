@@ -55,6 +55,7 @@ export function describeState(state, { canSwitch = false, moved = false } = {}) 
     `【身体】${describeBody(self)}`,
     `【手上的事】${state.doing ?? '没有'}${state.intent ? `；你打算做：${state.intent}` : ''}`,
   ]
+  if (state.asking) lines.push(`【在等答复】你问过照看殖民地的人能不能${state.asking}，对方还没回答，现在还不能造`)
   if (moved) lines.push('【走动】你已经不在之前的地方了。看到的人和东西、冷热和空气跟之前不一样，是因为你换了地方')
   if (place) {
     const warmth = place.temperatureC > ABSOLUTE_ZERO ? `，${feel(WARMTH, place.temperatureC)}` : ''
@@ -65,7 +66,7 @@ export function describeState(state, { canSwitch = false, moved = false } = {}) 
   }
   if (state.buildings.length) lines.push(`【眼前看得见的东西】（只是附近的，别处还有）${state.buildings.join('、')}${state.moreBuildings ? '等等' : ''}`)
   lines.push(state.options.length
-    ? `【可以做的事】${canSwitch && state.doing ? '选了会马上放下手上的事，没叫你换就不用换' : ''}\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.own ? '（你自己的想法）' : ''}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
+    ? `【可以做的事】${canSwitch && state.doing ? '选了会马上放下手上的事，没叫你换就不用换' : ''}\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.own ? `（你自己的想法${o.ask ? '，要先问过才能造' : ''}）` : ''}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
     : '【可以做的事】暂时没有')
   return lines.join('\n')
 }

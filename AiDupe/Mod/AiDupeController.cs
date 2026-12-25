@@ -37,6 +37,7 @@ namespace AiDupe
         private ChoreConsumer consumer;
         private ChoreDriver driver;
         private Intent intent;
+        private BuildRequest request; // 想造的东西，等玩家答复
         private float restUntil; // 歇到什么时候（游戏秒），0 是没在歇
         private Chore lastChore;
         private string lastChoreLabel;
@@ -76,6 +77,7 @@ namespace AiDupe
             else
             {
                 CheckIntent();
+                CheckRequest();
                 CheckRest();
                 vitals.Check(dupe);
                 idle.Check(!Resting && intent == null && IsIdle(driver.GetCurrentChore()));
@@ -117,6 +119,7 @@ namespace AiDupe
             ideas = new AiIdeas(identity, consumer);
             Order.RemoveLeftovers();
             intent = null;
+            CloseRequest();
             restUntil = 0f;
             lastChore = driver.GetCurrentChore();
             lastChoreLabel = lastChore == null ? null : Perception.Label(lastChore, dupe);
@@ -129,6 +132,7 @@ namespace AiDupe
         private void Release()
         {
             DropIntent();
+            CloseRequest();
             dupe = null;
             consumer = null;
             driver = null;
@@ -149,12 +153,17 @@ namespace AiDupe
 
         // ---- 玩家跟他说话 ----
 
-        /// <summary>把玩家的话告诉大脑，让他马上醒来。没法听见时返回原因，听见了返回 null。</summary>
+        /// <summary>把玩家的话告诉大脑，让他马上醒来。没法听见时返回原因，听见了返回 null。
+        /// 他在等答复时，单说“同意”或“不同意”由模组直接执行，不靠大脑转达。</summary>
         internal string Hear(string text)
         {
             if (dupe == null) return "殖民地里现在没有 AI 小人。";
-            if (!EventHub.HasListener) return "现在听不见，请先打开 DeepSeek Harness。";
-            EventHub.Publish("player", "打印舱里传来一个声音，对你说：“" + Perception.Plain(text).Trim() + "”", urgent: true);
+            string words = Perception.Plain(text).Trim(), answer = words.Trim(' ', '。', '！', '!', '.', '，', '～', '~');
+            bool answered = request != null && (answer == Yes || answer == No);
+            if (!EventHub.HasListener && !answered) return "现在听不见，请先打开 DeepSeek Harness。";
+            EventHub.Publish("player", "打印舱里传来一个声音，对你说：“" + words + "”", urgent: true);
+            if (answered) Answer(answer == Yes);
+            if (!EventHub.HasListener) return null;
             bubble.Show(Thinking, dupe.transform, ThinkingSeconds);
             return null;
         }
@@ -165,9 +174,10 @@ namespace AiDupe
         internal JObject Describe(bool canSwitch)
         {
             RequireDupe();
-            JObject state = Perception.Describe(dupe, character, consumer, driver, ideas, canSwitch);
+            JObject state = Perception.Describe(dupe, character, consumer, driver, ideas.Offer(MayAskToBuild), canSwitch);
             state["key"] = id;
             state["intent"] = Resting ? "歇一会儿" : intent?.Label;
+            state["asking"] = Asking;
             return state;
         }
 
@@ -201,6 +211,7 @@ namespace AiDupe
         /// <summary>做自己找的活：先替他标记好，之后和别的活一样去做。</summary>
         private JObject ChooseOwn(Idea idea, bool canSwitch)
         {
+            if (idea.Kind == Idea.Kinds.Build) return Ask(idea);
             if (!ideas.StillGood(idea)) throw Unavailable();
             DropIntent();
             restUntil = 0f;
@@ -208,6 +219,74 @@ namespace AiDupe
             ideas.CountPlaced(idea);
             intent = new Intent { Order = order, Label = idea.Label, SetAt = GameClock.Instance.GetTime(), Switch = canSwitch };
             return new JObject { ["chosen"] = intent.Label };
+        }
+
+        // ---- 造东西要玩家同意 ----
+
+        internal const string Yes = "同意", No = "不同意";
+
+        /// <summary>正在等答复的事，例如“造床铺”，没有时是 null。</summary>
+        internal string Asking => request?.Idea.Label;
+
+        private bool MayAskToBuild => request == null && intent?.Order?.IsBuild != true;
+
+        /// <summary>只是提出来，什么也不放。手上的事照做。</summary>
+        private JObject Ask(Idea idea)
+        {
+            if (Asking == idea.Label) return new JObject { ["asked"] = Asking };
+            if (!MayAskToBuild || !ideas.StillGood(idea)) throw Unavailable();
+            ideas.CountPlaced(idea);
+            request = new BuildRequest(idea, dupe);
+            RefreshMenu();
+            return new JObject { ["asked"] = Asking };
+        }
+
+        /// <summary>玩家点了按钮，或者对他说了“同意”“不同意”。只有这里会放蓝图。</summary>
+        internal void Answer(bool yes)
+        {
+            if (request == null) return;
+            Idea idea = request.Idea;
+            CloseRequest();
+            if (!yes)
+            {
+                ideas.Refuse(idea);
+                EventHub.Publish("build_refused", "照看殖民地的人不同意你" + idea.Label + "，今天别再提了。", urgent: true);
+                return;
+            }
+            Order order = ideas.CanStillBuild(idea) ? Order.Place(idea, consumer, ideas.MaterialsFor(idea)) : null;
+            if (order == null)
+            {
+                dupe.gameObject.AddOrGet<Notifier>().Add(new Notification("那里现在造不了了：" + idea.Label, NotificationType.BadMinor,
+                    (_, __) => "位置被占了、够不着，或者材料不够了。他还想造的话会重新问你。", click_focus: dupe.transform));
+                EventHub.Publish("task_failed", "照看殖民地的人同意你" + idea.Label + "，可是你看中的地方现在造不了了。还想造就重新问。", urgent: true);
+                return;
+            }
+            DropIntent();
+            restUntil = 0f;
+            intent = new Intent { Order = order, Label = idea.Label, SetAt = GameClock.Instance.GetTime() };
+            EventHub.Publish("build_approved", "照看殖民地的人同意你" + idea.Label + "了，蓝图已经放好，你这就去造。要是改去做别的，蓝图会收走，得重新问。", urgent: true);
+        }
+
+        private void CheckRequest()
+        {
+            if (request?.Expired != true) return;
+            Idea idea = request.Idea;
+            CloseRequest();
+            ideas.Refuse(idea);
+            EventHub.Publish("build_unanswered", "你问过能不能" + idea.Label + "，等了一天也没人回答，先算了吧。");
+        }
+
+        private void CloseRequest()
+        {
+            if (request == null) return;
+            request.Close();
+            request = null;
+            RefreshMenu();
+        }
+
+        private void RefreshMenu()
+        {
+            if (dupe != null) Game.Instance.userMenu.Refresh(dupe.gameObject);
         }
 
         private static BridgeException Unavailable() =>
@@ -221,9 +300,10 @@ namespace AiDupe
             order?.Withdraw();
         }
 
-        /// <summary>玩家关掉了“自己找活”，正在做的也停下。</summary>
+        /// <summary>玩家关掉了“自己找活”，正在做的和正在问的都停下。</summary>
         internal void StopOwnWork()
         {
+            CloseRequest();
             if (intent?.Order != null) DropIntent();
         }
 
@@ -282,7 +362,11 @@ namespace AiDupe
                 intent.UnavailableSince = -1f;
                 return;
             }
-            if (current != null && IsVital(current.masterPriority.priority_class)) return;
+            if (current != null && IsVital(current.masterPriority.priority_class))
+            {
+                if (intent.Order != null) intent.UnavailableSince = -1f; // 吃饭睡觉的时间不算做不了
+                return;
+            }
 
             if (intent.Order != null)
             {
@@ -310,11 +394,7 @@ namespace AiDupe
             if (!intent.Order.TryContext(out Chore.Precondition.Context context, out bool waiting))
             {
                 if (free && intent.Order.IsFresh) found = false; // 标记马上就好，先不去做别的
-                if (waiting || intent.Order.IsBuild && !ideas.WorkTime)
-                {
-                    intent.UnavailableSince = -1f; // 别人在运料，或者睡一觉起来接着造，都不算做不了
-                    intent.SetAt = now;
-                }
+                if (waiting || intent.Order.IsBuild && !ideas.WorkTime) intent.UnavailableSince = -1f; // 别人在运料，或者睡一觉起来接着造，都不算做不了
                 else if (intent.UnavailableSince < 0f) intent.UnavailableSince = now;
                 return;
             }
@@ -388,13 +468,13 @@ namespace AiDupe
                 intent.Started = true;
             else if (intent.UnavailableSince >= 0f && now - intent.UnavailableSince > PatienceFor(intent))
                 EndIntent("task_failed", "你没法继续做这件事了：");
-            else if (!intent.Started && now - intent.SetAt > StartLimit)
+            else if (!intent.Started && intent.Order?.IsBuild != true && now - intent.SetAt > StartLimit) // 玩家同意造的，手上的事再久也等
                 EndIntent("task_failed", "你一直没能开始做这件事：");
         }
 
-        /// <summary>自己找的活有没有结果。返回 true 就不用再往下看。</summary>
         private static float PatienceFor(Intent intent) => intent.Order?.IsBuild == true ? BuildLimit : UnavailableLimit;
 
+        /// <summary>自己找的活有没有结果。返回 true 就不用再往下看。</summary>
         private bool CheckOwn()
         {
             switch (intent.Order.Check(IsDoingIntent(driver.GetCurrentChore()), intent.Started))
