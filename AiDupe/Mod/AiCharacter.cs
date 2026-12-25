@@ -142,7 +142,7 @@ namespace AiDupe
     internal static class AiMark
     {
         private const string Prefix = "AiDupe_";
-        private const int IdLength = 12;
+        internal const int IdLength = 12;
 
         /// <summary>刚来到殖民地、还没被控制器接管的那一个。</summary>
         internal static string Newborn { get; set; }
@@ -165,18 +165,23 @@ namespace AiDupe
         internal static string IdOf(Component component)
         {
             KPrefabID prefab = component == null ? null : component.GetComponent<KPrefabID>();
-            if (prefab == null) return null;
+            return prefab == null ? null : Find(prefab, Prefix);
+        }
+
+        /// <summary>找出以 prefix 开头的标签里的编号，没有就返回 null。</summary>
+        internal static string Find(KPrefabID prefab, string prefix)
+        {
             foreach (Tag tag in prefab.Tags)
             {
                 string name = tag.Name;
-                if (name == null || !name.StartsWith(Prefix, StringComparison.Ordinal)) continue;
-                string id = name.Substring(Prefix.Length);
+                if (name == null || !name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                string id = name.Substring(prefix.Length);
                 if (IsValid(id)) return id;
             }
             return null;
         }
 
-        /// <summary>编号会用作文件夹名，而存档可能来自别人，所以只接受自己生成的格式。</summary>
+        /// <summary>编号会用作文件夹名和文件名，而存档可能来自别人，所以只接受自己生成的格式。</summary>
         private static bool IsValid(string id)
         {
             if (id.Length != IdLength) return false;
@@ -194,17 +199,24 @@ namespace AiDupe
         }
 
         /// <summary>殖民地里有没有活着的 AI 小人，包括正待在火箭里的。</summary>
-        internal static bool AnyLiving()
+        internal static bool AnyLiving() => Everyone().Count > 0;
+
+        /// <summary>活着的 AI 小人，包括正待在火箭里的。正常情况下最多一个。</summary>
+        internal static List<KPrefabID> Everyone()
         {
-            if (FindLiving() != null) return true;
+            var found = new List<KPrefabID>();
+            MinionIdentity living = FindLiving();
+            if (living != null) found.Add(living.GetComponent<KPrefabID>());
             foreach (MinionStorage storage in Components.MinionStorages.Items)
             {
                 if (storage == null) continue;
                 foreach (MinionStorage.Info info in storage.GetStoredMinionInfo())
-                    if (info.serializedMinion != null && IdOf(info.serializedMinion.Get()) != null)
-                        return true;
+                {
+                    KPrefabID stored = info.serializedMinion?.Get();
+                    if (IdOf(stored) != null) found.Add(stored);
+                }
             }
-            return false;
+            return found;
         }
     }
 }

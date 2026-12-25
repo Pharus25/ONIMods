@@ -157,6 +157,17 @@ namespace AiDupe
             }
         }
 
+        // ---- 记忆跟着存档走 ----
+
+        /// <summary>手动存档和自动存档都走这里。</summary>
+        [HarmonyPatch(typeof(SaveLoader), nameof(SaveLoader.Save), typeof(string), typeof(bool), typeof(bool))]
+        public static class SaveLoader_Save
+        {
+            public static void Prefix() => AiMemory.BeforeSave();
+
+            public static void Finalizer() => AiMemory.AfterSave();
+        }
+
         // ---- 决策 ----
 
         /// <summary>

@@ -97,6 +97,9 @@ python ../test/game.py "column Ladder 0 0 4" "go 爬上去 0 4" "wait 停住 1" 
 | `together 标签 Hug x 0` | 和站在 x 的同伴一起做，也可以是 `HighFive`、`FistBump`；写 `chat`、`work` 是等她聊开心、干完活自己做。最后的数大于 0 时，过这么多秒打断同伴。同伴是临时放的，不用存档里受伤的 |
 | `tint r g b` | 在现在的颜色上再染暗（1 是不变），试颜色用 |
 | `scale 1.5` | 把游戏的界面缩放改成 150%，之后的 `chat` 会记下输入框和气泡的缩放 |
+| `save A.sav`、`load A.sav` | 存一份、读一份，读完接着做后面的步骤。写名字时放在临时文件夹，测完会删 |
+| `memory 文字`、`recalls 文字 new` | 把她的记忆换成这一条；看她现在记得的是不是这一条，`new` 是换了新会话，`same` 是会话没变。测完会放回原来的记忆 |
+| `offline` | 不让大脑连上，测记忆时要写在最前面，免得它也在改记忆 |
 | `ui 标签` | 打开优先级和技能界面，看头像和全身像 |
 | `column Ladder x y0 y1`、`column FirePole …` | 挖空后造一列梯子或滑杆 |
 | `clear x0 x1 y0 y1` | 挖空一片，没探明的也照亮 |
@@ -110,7 +113,7 @@ python ../test/game.py "column Ladder 0 0 4" "go 爬上去 0 4" "wait 停住 1" 
 | `suit Atmo_Suit` | 换上这件装备，也可以是 `Jet_Suit`、`Oxygen_Mask`；后面不写就只脱掉 |
 | `suit Atmo_Suit Lead_Suit` | 穿的是前一件，画的是后一件。铅服要有 DLC 才造得出来，只能这样看贴图 |
 | `helmet Hide`、`helmet Show` | 摘下、戴上头盔 |
-| `save 路径.sav` | 存一份，再用环境变量 `AIDUPE_SAVE` 读它，检查读档后的样子 |
+| `save 路径.sav` | 写完整路径时测完不会删，可以再用环境变量 `AIDUPE_SAVE` 读它，检查读档后的样子 |
 | `stance Ladder` | 之后的 `dig`、`build`、`clip` 按挂在梯子上来，也可以是 `Pole`、`Floor` |
 
 - 坐标是相对她读档时站的格子，x 向右，y 向上。

@@ -70,6 +70,7 @@ namespace AiDupeShot
             Application.runInBackground = true;
             Screen.SetResolution(1280, 800, false);
             yield return Wait(2);
+            if (cfg.Contains("offline")) ((System.Net.HttpListener)AccessTools.Field(Type.GetType("AiDupe.BridgeServer, AiDupe"), "listener").GetValue(null)).Stop();
             Back();
             LoadScreen.DoLoad(cfg[0]);
         }
@@ -88,9 +89,25 @@ namespace AiDupeShot
                 if (c is IEnumerator inner && !(c is CustomYieldInstruction)) { stack.Push(inner); continue; }
                 yield return c;
             }
+            if (loading) { loading = false; yield break; }  // 读完档再从下一步继续
+            PutBack();
             Say("done");
             yield return Wait(1);
             App.Quit();
+        }
+
+        int next = 2;  // 下一个步骤在 cfg 的第几行
+        bool loading;
+        string NearSave(string name) => Path.Combine(Path.GetDirectoryName(cfg[0]), name);  // 写绝对路径也行；写名字就放在临时存档旁边，测完一起删
+
+        string memory; byte[] before; bool hadCopies;
+        string Copies => Path.Combine(Path.GetDirectoryName(memory), "saves");
+        /// <summary>把她原来的记忆放回去，删掉测试留下的备份。</summary>
+        void PutBack()
+        {
+            if (memory == null) return;
+            if (before == null) File.Delete(memory); else File.WriteAllBytes(memory, before);
+            if (!hadCopies && Directory.Exists(Copies)) Directory.Delete(Copies, true);
         }
 
         internal IEnumerator Play()
@@ -109,7 +126,7 @@ namespace AiDupeShot
             Hold = d.gameObject;
             foreach (var m in Components.LiveMinionIdentities.Items) m.GetSMI<ScaldingMonitor.Instance>()?.StopSM("shot");
             home = Grid.PosToCell(d); at = Grid.CellToPosCBC(home, Grid.SceneLayer.Move);
-            foreach (var line in cfg.Skip(2).Where(x => x.Trim() != "")) { Say("> " + line); yield return Step(line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)); }
+            for (; next < cfg.Length && !loading; next++) if (cfg[next].Trim() != "") { Say("> " + cfg[next]); yield return Step(cfg[next].Split((char[])null, StringSplitOptions.RemoveEmptyEntries)); }
         }
 
         int Cell(string x, string y) => Grid.OffsetCell(home, int.Parse(x), int.Parse(y));
@@ -189,7 +206,14 @@ namespace AiDupeShot
                     stance = (NavType)Enum.Parse(typeof(NavType), s[1]); at = Grid.CellToPosCBC(Cell(s[2], s[3]), Grid.SceneLayer.Move); d.transform.SetPosition(at); nav.SetCurrentNavType(stance); yield return Wait(1f); break;
                 case "suit": yield return Suit(s.Length > 1 ? s[1] : null, s.Length > 2 ? s[2] : null); yield return Wait(.5f); break;  // suit Atmo_Suit：换上这件（Jet_Suit、Oxygen_Mask），后面不写就只脱；铅服要眼冒金星 DLC，没有时用 suit Atmo_Suit Lead_Suit 只看贴图
                 case "helmet": AccessTools.Method(typeof(HelmetController), s[1] + "Helmet").Invoke(d.GetEquipment().GetSlot(Db.Get().AssignableSlots.Suit).assignable.GetComponent<HelmetController>(), null); break;  // helmet Hide、helmet Show：摘下、戴上头盔（游戏在管道里和缓气时会这么做）
-                case "save": SaveLoader.Instance.Save(s[1], false, false); Say("  存好了 " + File.Exists(s[1])); break;  // save 路径.sav：存一份，再用环境变量 AIDUPE_SAVE 读它，检查读档后的样子（路径里不能有空格）
+                case "save": SaveLoader.Instance.Save(NearSave(s[1]), false, false); Say("  存好了 " + File.Exists(NearSave(s[1])) + "，她身上的标签 " + string.Join(" ", d.GetComponent<KPrefabID>().Tags.Select(t => t.Name).Where(t => t != null && t.StartsWith("AiDupe")))); break;  // save 路径.sav：存一份，再用环境变量 AIDUPE_SAVE 读它，检查读档后的样子（路径里不能有空格）
+                case "load": loading = true; LoadScreen.DoLoad(NearSave(s[1])); break;  // load 路径.sav：读这份存档，再接着做后面的步骤
+                case "offline": break;  // offline：不让大脑连上，免得它在测试时也写记忆，在 Menu() 里处理
+                case "memory":  // memory 文字：把她的记忆换成这一条，测完会放回原来的
+                    if (memory == null) { string id = d.GetComponent<KPrefabID>().Tags.Select(t => t.Name).First(t => t != null && t.StartsWith("AiDupe_")).Substring(7); memory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-dupe", "dupes", id, "memory.json"); before = File.Exists(memory) ? File.ReadAllBytes(memory) : null; hadCopies = Directory.Exists(Copies); }
+                    File.WriteAllText(memory, "{\"goal\":\"\",\"session\":{\"id\":\"test\",\"turns\":1},\"memories\":[{\"cycle\":1,\"importance\":3,\"text\":\"" + s[1] + "\"}]}"); break;
+                case "recalls":  // recalls 文字 same|new：看她现在记得的是不是这一条，会话是接着用（same）还是换新的（new）
+                    string now = File.ReadAllText(memory); bool same = now.Contains("\"test\""); Say((now.Contains("\"" + s[1] + "\"") && same == (s[2] == "same") ? "  成功 记得" : "FAIL 不对，应该记得") + s[1] + "，会话" + (same ? "没变" : "换新的") + "，记忆标签还在 " + d.GetComponent<KPrefabID>().Tags.Any(t => t.Name != null && t.Name.StartsWith("AiDupeMemory"))); break;
                 case "fall": yield return Fall(s[1], Cell(s[2], s[3])); break;  // fall 标签 x y：放到半空中，让她自己掉下来
                 case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole；放进水里或管道里用 in
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去

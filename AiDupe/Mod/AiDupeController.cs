@@ -89,6 +89,7 @@ namespace AiDupe
         /// <summary>按存档里的标记找到 AI 小人。刚来的、读档的、从火箭里出来的都走这里。</summary>
         private void FindDupe()
         {
+            AiMemory.Restore(); // 要在大脑醒来之前
             MinionIdentity identity = AiMark.FindLiving();
             if (identity == null) return;
             Bind(identity);

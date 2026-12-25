@@ -42,7 +42,10 @@ export function knownNames(home, limit = 30) {
   return known.filter(k => k.name).sort((a, b) => a.time - b.time).slice(-limit).map(k => k.name)
 }
 
-/** 一个小人的记忆、目标和会话，每个小人一个文件夹。 */
+/**
+ * 一个小人的记忆、目标和会话，每个小人一个文件夹。
+ * 读档时模组会把文件换成存档那一刻的，所以每次都重新读，不留在内存里。
+ */
 export class Memory {
   constructor(home, key) {
     if (!/^[\w-]+$/.test(key)) throw new Error('小人标识无效')
@@ -50,8 +53,9 @@ export class Memory {
     this.dir = path.join(home, 'dupes', key)
     fs.mkdirSync(this.dir, { recursive: true })
     this.file = path.join(this.dir, 'memory.json')
-    this.data = { goal: '', session: null, memories: [], ...readJson(this.file, {}) }
   }
+
+  get data() { return { goal: '', session: null, memories: [], ...readJson(this.file, {}) } }
 
   /** 玩家可以在 persona.md 里补充性格设定。 */
   get persona() {
@@ -66,30 +70,30 @@ export class Memory {
   get session() { return this.data.session }
 
   setGoal(goal) {
-    this.data.goal = goal
-    this.#save()
+    this.#save({ ...this.data, goal })
   }
 
   setSession(session) {
-    this.data.session = session
-    this.#save()
+    this.#save({ ...this.data, session })
   }
 
   remember(text, importance, cycle) {
-    this.data.memories.push({ cycle, importance, text })
-    if (this.data.memories.length > PRUNE_ABOVE) {
-      const recentFrom = this.data.memories.length - KEEP_RECENT
-      this.data.memories = this.data.memories.filter((m, i) => i >= recentFrom || m.importance >= IMPORTANT)
+    const { data } = this
+    data.memories.push({ cycle, importance, text })
+    if (data.memories.length > PRUNE_ABOVE) {
+      const recentFrom = data.memories.length - KEEP_RECENT
+      data.memories = data.memories.filter((m, i) => i >= recentFrom || m.importance >= IMPORTANT)
     }
-    this.#save()
+    this.#save(data)
   }
 
   /** 最近的事，加上更早但重要的事，按时间排列。 */
   recall(recent = 10, important = 8) {
-    const split = Math.max(0, this.data.memories.length - recent)
-    const older = this.data.memories.slice(0, split).filter(m => m.importance >= IMPORTANT)
-    return [...older.slice(-important), ...this.data.memories.slice(split)]
+    const { memories } = this.data
+    const split = Math.max(0, memories.length - recent)
+    const older = memories.slice(0, split).filter(m => m.importance >= IMPORTANT)
+    return [...older.slice(-important), ...memories.slice(split)]
   }
 
-  #save() { writeJson(this.file, this.data) }
+  #save(data) { writeJson(this.file, data) }
 }

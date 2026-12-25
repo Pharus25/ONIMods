@@ -271,6 +271,25 @@ test('会话失效或思考次数用完时换新会话，记忆和目标保留',
   assert.equal(new Memory(home, 'colony-1').goal, '造一间卧室')
 })
 
+test('读档后记忆回到存档那一刻，换新会话，之后的事不再出现', async () => {
+  const brain = launch()
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  await runTool(brain, 'remember', { text: '存档前的事' })
+  await runTool(brain, 'set_goal', { goal: '存档时的目标' })
+  const { file } = new Memory(home, 'colony-1')
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  await runTool(brain, 'remember', { text: '没存档的事' })
+  await runTool(brain, 'set_goal', { goal: '没存档的目标' })
+  fs.writeFileSync(file, JSON.stringify({ ...saved, session: null })) // 模组读档时会这样换
+  game.publish('awake', '你回到了殖民地的生活里。')
+  await until(() => sessions.prompts.length === 2, '读档后醒来')
+  assert.equal(sessions.prompts[1].session, 's2')
+  assert.match(sessions.prompts[1].text, /存档前的事[\s\S]*存档时的目标/)
+  assert.doesNotMatch(sessions.prompts[1].text, /没存档/)
+  await runTool(brain, 'remember', { text: '读档后的事' })
+  assert.deepEqual(new Memory(home, 'colony-1').recall().map(m => m.text), ['存档前的事', '读档后的事'])
+})
+
 test('没有 AI 小人时不调用模型，他来了以后立刻醒来', async () => {
   game.dupe = false
   launch({ minIntervalSeconds: 60 })
