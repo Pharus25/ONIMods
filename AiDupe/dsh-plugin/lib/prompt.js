@@ -66,7 +66,10 @@ export function characterPrompt(names) {
   ].filter(Boolean).join('\n')
 }
 
-/** 每次唤醒时发给模型的完整内容。 */
+/**
+ * 每次唤醒时发给模型的完整内容。introduce 表示这是新会话的第一次，要说明他是谁、记得什么。
+ * 记忆只在这时发：会话里新记的事已经留在对话中，每次都发只会让会话越来越长。
+ */
 export function wakePrompt({ state, events, memory, introduce }) {
   const { self } = state
   const parts = []
@@ -77,11 +80,11 @@ export function wakePrompt({ state, events, memory, introduce }) {
       self.persona ? `你的性格：${self.persona}` : '',
       memory.persona,
     ].filter(Boolean).join('\n'))
+    const memories = memory.recall()
+    if (memories.length) parts.push(`【你记得】\n${list(memories.map(m => `第 ${m.cycle} 天：${m.text}`))}`)
   } else {
     parts.push(`【你是谁】${self.name}`)
   }
-  const memories = memory.recall()
-  if (memories.length) parts.push(`【你记得】\n${list(memories.map(m => `第 ${m.cycle} 天：${m.text}`))}`)
   if (memory.goal) parts.push(`【你的目标】${memory.goal}`)
   parts.push(`【刚刚】\n${list(events.map(e => e.text))}`)
   parts.push(describeState(state))

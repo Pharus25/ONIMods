@@ -189,9 +189,12 @@ test('会话失效或思考次数用完时换新会话，记忆和目标保留',
   assert.match(sessions.prompts[1].text, /你叫Ada[\s\S]*第 12 天：Max 救过我[\s\S]*造一间卧室/)
   game.publish('free', '乙')
   await until(() => sessions.prompts.length === 3, '同一会话第二次')
+  assert.doesNotMatch(sessions.prompts[2].text, /你记得|Max 救过我/, '同一会话里不重复发记忆')
+  assert.match(sessions.prompts[2].text, /造一间卧室/)
   game.publish('free', '丙')
   await until(() => sessions.prompts.length === 4, '轮换会话')
   assert.deepEqual(sessions.prompts.map(p => p.session), ['s1', 's2', 's2', 's3'])
+  assert.match(sessions.prompts[3].text, /第 12 天：Max 救过我/)
   assert.equal(new Memory(home, 'colony-1').goal, '造一间卧室')
 })
 
