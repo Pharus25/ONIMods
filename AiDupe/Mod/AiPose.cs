@@ -47,7 +47,8 @@ namespace AiDupe
 
         internal static readonly int Head = Hash("aidupe_head"), Ahoge = Hash("aidupe_ahoge"), Ear = Hash("aidupe_ear"), Eyes = Hash("aidupe_eyes"),
             Mouth = Hash("aidupe_mouth"), Hair = Hash("aidupe_hair"), Tail = Hash("aidupe_tail"), Torso = Hash("aidupe_torso"), Skirt = Hash("aidupe_skirt"),
-            Sleeve = Hash("aidupe_sleeve"), Cuff = Hash("aidupe_cuff"), Hand = Hash("aidupe_hand"), Leg = Hash("aidupe_leg");
+            Sleeve = Hash("aidupe_sleeve"), Cuff = Hash("aidupe_cuff"), Hand = Hash("aidupe_hand"), Leg = Hash("aidupe_leg"),
+            Helm = Hash("aidupe_helm"), Pack = Hash("aidupe_pack");
 
         private static readonly Dictionary<int, Part> Vanilla = MakeVanilla();
         private static readonly Dictionary<int, int> EyeFrame = new Dictionary<int, int>
@@ -124,6 +125,55 @@ namespace AiDupe
         /// <param name="bed">睡觉类动作的床面位置。</param>
         /// <param name="sway">尾巴、呆毛和鳍耳轻摆的相位（弧度）。</param>
         internal void Convert(List<Piece> from, (float x, float y)? bed, double sway, List<Piece> to)
+        {
+            Pose(from, bed, sway, to);
+            Turn(to);
+            Fit(to);
+        }
+
+        /// <summary>
+        /// 手心朝里的手换成露出手背的样子：正面时是近侧（右手），背对镜头时是两只手，手指朝下或朝身体前面的时候。
+        /// 方向按身体的坐标量，躺着时也对。和 dupe.py 的 palms() 是同一套规则。
+        /// </summary>
+        private static void Turn(List<Piece> to)
+        {
+            int torso = to.FindIndex(p => p.Symbol == Torso);
+            Xf t = torso < 0 ? new Xf(1, 0, 0, 1, 0, 0) : to[torso].M;
+            float k = t.A * t.D - t.B * t.C;
+            if (k == 0) k = 1;
+            for (int i = 0; i < to.Count; i++)
+            {
+                Piece hand = to[i];
+                if (hand.Symbol != Hand || hand.Frame > 1) continue;
+                Xf m = hand.M;
+                bool far = (m.A * m.D - m.B * m.C) / k < 0;
+                float inward = (t.D * m.C - t.C * m.D) / k * (far ? -1 : 1), down = (t.A * m.D - t.B * m.C) / k;
+                if (inward + down <= 0 || (far && (torso < 0 || to[torso].Frame != 1))) continue;
+                hand.Frame = hand.Frame == 1 ? 7 : 8;
+                to[i] = hand;
+            }
+        }
+
+        /// <summary>
+        /// 加上头盔（在头的最前面）和背包（正面时在身体后面、头发和尾巴前面，背面时压在头发上）的位置。
+        /// 平时这两个部件是空的，穿上太空服才看得见。和 dupe.py 的 fit() 是同一套规则。
+        /// </summary>
+        private static void Fit(List<Piece> to)
+        {
+            int head = to.FindIndex(p => p.Symbol == Head), torso = to.FindIndex(p => p.Symbol == Torso);
+            Piece helm = head < 0 ? default : to[head];
+            if (torso >= 0)
+            {
+                Piece pack = to[torso];
+                bool back = pack.Frame == 1;
+                int at = to.FindIndex(back ? 0 : torso + 1, p => p.Symbol == Tail || p.Symbol == Hair);
+                if (at < 0) at = back ? torso : torso + 1;
+                to.Insert(at, Make(Pack, 0, pack.M, pack.Alpha));
+            }
+            if (head >= 0) to.Insert(to.FindIndex(p => p.Symbol == Head || p.Symbol == Ahoge || p.Symbol == Eyes || p.Symbol == Mouth), Make(Helm, helm.Frame == 1 || helm.Frame == 2 ? helm.Frame : 0, helm.M, helm.Alpha));
+        }
+
+        private void Pose(List<Piece> from, (float x, float y)? bed, double sway, List<Piece> to)
         {
             int head = Find(from, Part.Head), torso = Find(from, Part.Torso), hairAt = Find(from, Part.Hair), eyesAt = Find(from, Part.Eyes), mouthAt = Find(from, Part.Mouth);
             int eyes = eyesAt < 0 ? -1 : Map(EyeFrame, from[eyesAt].Frame, 1), mouth = mouthAt < 0 ? -1 : Map(MouthFrame, from[mouthAt].Frame, 1);

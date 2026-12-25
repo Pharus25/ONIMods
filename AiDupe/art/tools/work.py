@@ -29,6 +29,7 @@ STANCE = dict(
     pole=dict(x=-14., y=-16., gnd=0, a1=-14., a2=-20., f1=1, f2=2, l2=8., tm=1, tl=50., tx=-10., ty=10., skw=0.),
     swim=dict(y=-4., gnd=0, a1=14., a2=-20., f1=1, f2=1, tl=-18., hl=.86, skh=.06))
 N = 19
+RESTS = dict(ladder=LADDER, pole=POLE)  # 掏枪之前的姿势，没写的是站着；喷气飞行的在 hover.py 里加
 
 
 def beam(k, aim, where):
@@ -44,7 +45,7 @@ def beam(k, aim, where):
 
 def draw_gun(n, aim, where):
     """掏枪：手伸到背后，抽出枪来转一圈，稳稳端住。收枪是倒过来的。"""
-    a = {**AIM[aim], **STANCE[where]}; rest = {'ladder': LADDER, 'pole': POLE}.get(where) or {**STAND, **STANCE[where]}; soft = {k: a[k] for k in a if k not in DISCRETE}; m = n - 1
+    a = {**AIM[aim], **STANCE[where]}; rest = RESTS.get(where) or {**STAND, **STANCE[where]}; soft = {k: a[k] for k in a if k not in DISCRETE}; m = n - 1
     start = P(rest, gx=-58., gy=-150., ga=a['ga'] - 300., gs=.4, gm=a['gm']); body = {k: v for k, v in soft.items() if k not in ('gx', 'gy', 'ga', 'gs', 'nx', 'ny', 'fx', 'fy', 'fl', 'fu', 'fb')}
     q = play(n, [(.3 * m, dict(nx=-60., ny=-146., nl=44., nu=50., nb=1., hr=6., lean=5., sq=.05, er=-7., el=7., hold='gx gy ga gs')), (.72 * m, {**body, 'gx': a['gx'], 'gy': a['gy'] - 10., 'ga': a['ga'] + 9., 'gs': a['gs'] * 1.08, 'sq': -.03}), (.86 * m, dict(sq=.06, gy=a['gy'] + 5., ga=a['ga'] - 3., gs=a['gs'], skh=a['skh'] - .06, er=8., el=-8., ah=-8.)), (m, {**soft, 'sq': 0., 'er': 0., 'el': 0., 'ah': 0.})], start)
     o = []

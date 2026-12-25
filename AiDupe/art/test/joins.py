@@ -4,7 +4,7 @@
 import os, sys
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools')]
 import numpy as np
-import climb, daily, emotes, kanim, life, medic, operate, play, ranch, rest, stress, swim, tube
+import climb, daily, emotes, hover, kanim, life, medic, operate, play, ranch, rest, stress, swim, tube
 from sheet import designed
 
 PARTS = ('aidupe_head', 'aidupe_torso', 'aidupe_hand', 'aidupe_tail', 'aidupe_hair', 'aidupe_skirt')
@@ -89,6 +89,11 @@ def main():
                        (D, 'ladder_breathe_pre', END['ladder'], c[D, 'ladder_breathe_loop'][0]), (D, 'ladder_breathe_pst', c[D, 'ladder_breathe_loop'][0], END['ladder']), (SK, 'slip_pre', END['floor'], None), (SK, 'slip_pst', c[SK, 'slip_loop'][0], END['floor'])]:
         joins += 1; g = max(gap(a, c[f, k][0]), gap(c[f, k][-1], b) if b else 0.)
         if g > 1.5: bad.append(f'{f}.{k} 和前后的姿势差 {g:.1f}')
+    H, G, go = hover.F, hover.D, {w: c[hover.F, f'hover_hover_{w}_loop'][0] for w in hover.AIR}; still = daily.fig(hover.IDLE)  # 喷气飞行：(文件, 动作, 开头, 结尾)
+    for f, k, a, b in [(H, 'floor_hover_0_1', END['floor'], moved(still, 0, -200)), (H, 'floor_hover_1_0', END['floor'], moved(go['1_0'], 200, 0)), (H, 'hover_floor_0_-1', still, moved(END['floor'], 0, 200)), (H, 'hover_floor_1_0', still, moved(END['floor'], 200, 0)),
+                       *((H, f'hover_hover_{w}_pst', go[w], still) for w in go), *((G, k, still if k.endswith('_pre') else None, still if k.endswith('_pst') else None) for g, k in c if g == G and not k.endswith('_loop'))]:
+        joins += 1; g = max(gap(a, c[f, k][0]) if a else 0., gap(c[f, k][-1], b) if b else 0.)
+        if g > 4: bad.append(f'{f}.{k} 和前后的姿势差 {g:.1f}')
     print(len(c), '个动作，', sum(map(len, c.values())), '帧，', joins, '处衔接，', len(bad), '个问题'); print('\n'.join(bad)); sys.exit(bool(bad))
 
 

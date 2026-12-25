@@ -3,8 +3,9 @@ import functools, os, struct, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-import designed
-from dupe import PARTS, part
+from concurrent.futures import ProcessPoolExecutor
+import designed, suit
+from dupe import PARTS, fit, part
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Mod', 'anim')
 RES, PAD, WIDE = 2.0, 4, 2048  # 每单位像素、部件间距、图集宽度
@@ -33,10 +34,10 @@ def shade(im, k):
     a = np.asarray(im).copy(); a[..., :3] = np.rint(a[..., :3] * k); return Image.fromarray(a)
 
 
-def atlas():
+def atlas(parts=PARTS, part=part):
     """所有部件排进一张图，返回 (图, {(部件, 帧): (中心x, 中心y, 宽, 高, u0, v0, u1, v1)})。"""
     it = []
-    for s, fs in PARTS.items():
+    for s, fs in parts.items():
         for f in range(len(fs)):
             im, cx, cy, w, hh = part(s, f); im = im.convert('RGBa').resize((max(1, round(w * RES)), max(1, round(hh * RES))), Image.LANCZOS).convert('RGBA'); it.append((im, s, f, cx, cy, w, hh))
     it.sort(key=lambda q: -q[0].height); x = y = PAD; row = 0; at = []
@@ -50,12 +51,12 @@ def atlas():
     return bleed(sheet), uv
 
 
-def build(name, uv):
-    n = sum(map(len, PARTS.values())); o = b'BILD' + struct.pack('<3i', 10, len(PARTS), n) + text(name)
-    for s, fs in PARTS.items():
+def build(name, uv, parts=PARTS):
+    n = sum(map(len, parts.values())); o = b'BILD' + struct.pack('<3i', 10, len(parts), n) + text(name)
+    for s, fs in parts.items():
         o += struct.pack('<5i', h(s), h(s), 0, 0, len(fs))
         for f in range(len(fs)): o += struct.pack('<3i8f', f, 1, 0, *uv[s, f])
-    return o + table(list(PARTS))
+    return o + table(list(parts))
 
 
 def anim(clips):
@@ -78,6 +79,17 @@ def save(name, **files):
         else: open(p, 'wb').write(v)
 
 
+def suit_atlas(kind):
+    parts = suit.symbols(kind); return (parts, *atlas(parts, lambda s, f: parts[s][f]()))
+
+
+def suits():
+    """每种太空服一份，只有换掉的部件，名字和 aidupe_art 里的一样。"""
+    kinds = [*suit.KINDS, 'mask']
+    with ProcessPoolExecutor(len(kinds)) as ex:
+        for k, (parts, sheet, uv) in zip(kinds, ex.map(suit_atlas, kinds)): n = 'aidupe_suit_' + k; save(n, png=shade(sheet, SHADE), build=build(n, uv, {s: [0] * len(f) for s, f in parts.items()}), anim=anim([(k, 30, [[dict(sym=next(iter(parts)), frame=0, abgr=(1, 1, 1, 1), m=(1, 0, 0, 1, 0, 0))]])])); print(n, sheet.size)
+
+
 def art():
     """贴图存两份：aidupe_art 是游戏里的她，aidupe_portrait 是界面上的头像，只有亮度不同。"""
     sheet, uv = atlas()
@@ -87,6 +99,6 @@ def art():
 
 
 if __name__ == '__main__':
-    sheet, uv = art()
-    clips = [(f'{f}_kanim.{a}', 30, fr) for (f, a), fr in designed.clips().items()]; save('aidupe_moves', anim=anim(clips))
+    sheet, uv = art(); suits()
+    clips = [(f'{f}_kanim.{a}', 30, [fit(e) for e in fr]) for (f, a), fr in designed.clips().items()]; save('aidupe_moves', anim=anim(clips))
     print('图集', sheet.size, '部件', len(uv), '动作', len(clips), '帧', sum(len(c[2]) for c in clips))

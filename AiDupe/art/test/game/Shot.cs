@@ -164,6 +164,9 @@ namespace AiDupeShot
                 case "tube": Tube(s.Skip(1).Select(int.Parse).ToArray()); yield return Wait(2f); Say($"  管道有 {tubes.Count(g => g != null)} / {tubes.Count} 段，{tubes.Count(g => g != null && Grid.HasTube[Grid.PosToCell(g)])} 段能走"); break;  // tube x y x y …：沿着这些拐点铺一条运输管道
                 case "in":  // in Tube x y：直接放进管道（Tube）或水里（Swim），之后的 clip 也在这里拍
                     stance = (NavType)Enum.Parse(typeof(NavType), s[1]); at = Grid.CellToPosCBC(Cell(s[2], s[3]), Grid.SceneLayer.Move); d.transform.SetPosition(at); nav.SetCurrentNavType(stance); yield return Wait(1f); break;
+                case "suit": yield return Suit(s.Length > 1 ? s[1] : null, s.Length > 2 ? s[2] : null); yield return Wait(.5f); break;  // suit Atmo_Suit：换上这件（Jet_Suit、Oxygen_Mask），后面不写就只脱；铅服要眼冒金星 DLC，没有时用 suit Atmo_Suit Lead_Suit 只看贴图
+                case "helmet": AccessTools.Method(typeof(HelmetController), s[1] + "Helmet").Invoke(d.GetEquipment().GetSlot(Db.Get().AssignableSlots.Suit).assignable.GetComponent<HelmetController>(), null); break;  // helmet Hide、helmet Show：摘下、戴上头盔（游戏在管道里和缓气时会这么做）
+                case "save": SaveLoader.Instance.Save(s[1], false, false); Say("  存好了 " + File.Exists(s[1])); break;  // save 路径.sav：存一份，再用环境变量 AIDUPE_SAVE 读它，检查读档后的样子（路径里不能有空格）
                 case "fall": yield return Fall(s[1], Cell(s[2], s[3])); break;  // fall 标签 x y：放到半空中，让她自己掉下来
                 case "stance": stance = (NavType)Enum.Parse(typeof(NavType), s[1]); break;  // 之后的 dig、build、clip 用这种站法：Floor、Ladder、Pole；放进水里或管道里用 in
                 case "go": yield return Go(s[1], Cell(s[2], s[3])); break;  // go 标签 x y：自己走过去
@@ -215,6 +218,7 @@ namespace AiDupeShot
 
         IEnumerator Go(string tag, int c)
         {
+            nav.UpdateProbe(true); yield return Wait(.2f);  // 她停着不想事情，寻路要手动刷新
             if (!nav.CanReach(c)) { Say("FAIL 走不到 " + tag); yield break; }
             var chores = d.GetComponent<ChoreDriver>(); if (chores.GetCurrentChore() != null) chores.StopChore();
             nav.GoTo(c); float a = Now, end = 0;
@@ -223,6 +227,23 @@ namespace AiDupeShot
                 if (!nav.IsMoving() && Now - a > .3f) { if (Grid.PosToCell(d) != c) nav.GoTo(c); else if (end == 0) end = Now + .25f; }
                 return end == 0 || Now < end;
             });
+        }
+
+        IEnumerator Suit(string id, string look)
+        {
+            var kit = d.GetEquipment(); var old = kit.GetSlot(Db.Get().AssignableSlots.Suit)?.assignable;
+            if (old != null) { old.Unassign(); yield return Wait(.5f); Util.KDestroyGameObject(old.gameObject); }
+            if (id == null) yield break;
+            if (look != null)
+            {
+                var suits = (IDictionary)Type.GetType("AiDupe.AiAnims, AiDupe").GetField("Suits", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null); suits[new Tag(id)] = suits[new Tag(look)];
+            }
+            var g = Util.KInstantiate(Assets.GetPrefab(id), d.transform.GetPosition()); g.SetActive(true);
+            var suit = g.GetComponent<Equippable>(); yield return Wait(.3f);  // 先等它出现，不然会穿两次
+            var jet = g.GetComponent<JetSuitTank>(); if (jet != null) jet.amount = 100f;  // 穿上时没有燃料就飞不起来
+            suit.Assign(d.assignableProxy.Get()); g.GetComponent<EquippableWorkable>()?.CancelChore("shot"); d.GetEquipment().Equip(suit); yield return Wait(.2f);
+            var tank = g.GetComponent<SuitTank>(); if (tank != null) tank.storage.AddGasChunk(SimHashes.Oxygen, tank.capacity, 300f, byte.MaxValue, 0, false);
+            Say((suit.isEquipped ? "  穿上 " : "FAIL 没穿上 ") + id);
         }
 
         IEnumerator Fall(string tag, int c)

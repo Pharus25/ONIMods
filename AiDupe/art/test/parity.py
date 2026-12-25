@@ -15,7 +15,7 @@ for n in sorted(set(m.decode() for m in re.findall(rb'(anim_[a-z0-9_]*)_anim', k
     for k, (_, fs) in a.items():
         for i in random.sample(range(len(fs)), min(3, len(fs))):
             sway = random.uniform(0, 20); els = fs[i]; f = n + '_kanim'
-            if any(e['sym'] in dupe.BODY for e in els): out.append(text(f) + text(k) + struct.pack('<d', sway) + pieces(els) + pieces(dupe.pose(dupe.shown(f, els), dupe.rest_of(f, k), sway)))
+            if any(e['sym'] in dupe.BODY for e in els): out.append(text(f) + text(k) + struct.pack('<d', sway) + pieces(els) + pieces(dupe.fit(dupe.turn(dupe.pose(dupe.shown(f, els), dupe.rest_of(f, k), sway)))))
 os.makedirs(OUT, exist_ok=True); p = os.path.join(OUT, 'poses.bin'); open(p, 'wb').write(struct.pack('<i', len(out)) + b''.join(out))
 r = subprocess.run(['dotnet', 'run', '-c', 'Release', '--project', os.path.join(HERE, 'parity'), '--', p], capture_output=True, text=True, encoding='utf8', errors='replace')
 print(r.stdout or r.stderr); sys.exit(' mismatches 0 ' not in r.stdout)

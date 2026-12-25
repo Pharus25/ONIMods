@@ -15,8 +15,10 @@ PARTS = dict(
     aidupe_tail=[lambda: art.tail(False), lambda: art.tail(True)],
     aidupe_torso=[lambda: art.torso(0, False), lambda: art.torso(0, True)],
     aidupe_skirt=[lambda: art.skirt(False, .9), lambda: art.skirt(False, .9, .62), lambda: art.skirt(True, .9, .88), lambda: art.skirt(False, .56)],
-    aidupe_sleeve=[lambda: art.sleeve(1), lambda: art.sleeve(3), art.forearm], aidupe_cuff=[lambda: art.lower(0)], aidupe_hand=[functools.partial(art.hand, k) for k in ('fist', 'relax', 'open', 'flat', 'side', 'point', 'thumb')],
-    aidupe_bubble=[art.bubble], aidupe_fx=[functools.partial(art.effect, k) for k in ('sweat', 'tear', 'puff', 'note', 'anger', 'heart')], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)], aidupe_ice=[art.ice, lambda: art.ice(True)])
+    aidupe_sleeve=[lambda: art.sleeve(1), lambda: art.sleeve(3), art.forearm], aidupe_cuff=[lambda: art.lower(0)], aidupe_hand=[functools.partial(art.hand, k) for k in ('fist', 'relax', 'open', 'flat', 'side', 'point', 'thumb', 'back', 'fistback')],
+    aidupe_bubble=[art.bubble], aidupe_fx=[functools.partial(art.effect, k) for k in ('sweat', 'tear', 'puff', 'note', 'anger', 'heart')], aidupe_leg=[functools.partial(art.leg, i) for i in range(4)], aidupe_ice=[art.ice, lambda: art.ice(True)],
+    aidupe_helm=[lambda: BLANK] * 3, aidupe_pack=[lambda: BLANK])  # 头盔和背包平时是空的，穿上太空服才换成 suit.py 画的
+BLANK = art.Image.new('RGBA', (4, 4)), 0., 0., 2., 2.
 HAIR = (1., .75, .5, .55)
 EYES = {0: 0, 8: 2, 12: 2, 21: 2, 25: 2, 37: 2, 42: 2, 9: 3, 38: 3, 18: 4, 20: 4, 32: 4, 39: 4}
 MOUTH = {0: 0, 5: 2, 7: 2, 12: 2, 14: 2, 15: 2, 16: 2, 26: 2, 44: 2, 45: 2, 46: 2, 47: 2, 48: 2, 9: 3, 17: 3, 35: 3, 40: 3, 54: 3, 1: 4, 2: 4, 4: 4, 6: 4, 13: 4, 20: 4, 21: 4, 24: 4, 25: 4, 27: 4, 49: 4, 51: 4, 10: 5, 19: 5, 30: 5, 31: 5, 36: 5}
@@ -177,6 +179,52 @@ def pose(els, rest=None, sway=0.):
     else: out += loose
     if low: out = [dict(e, m=(*e['m'][:5], e['m'][5] - 9)) if e['sym'].startswith('aidupe') else e for e in out]  # 裙摆和鞋有厚度，坐下时整体抬高一点
     return out
+
+
+BACKS = {1: 7, 0: 8}  # 放松的手、拳头 -> 露出手背的样子
+
+
+def palms(els):
+    """哪些手应该手心朝里、露出手背：正面时是近侧（右手），背对镜头时是两只手，手指朝下或朝身体前面的时候。返回 [(第几个部件, 是不是远侧, 是否露手背)]。
+
+    方向按身体的坐标量，躺着时也对。AiPose.cs 的 Turn() 是同一套规则。"""
+    t = next((e for e in els if e['sym'] == 'aidupe_torso'), None); a, b, c, d = t['m'][:4] if t else (1, 0, 0, 1); k = a * d - b * c or 1; o = []
+    for i, e in enumerate(els):
+        if e['sym'] != 'aidupe_hand' or e['frame'] not in BACKS: continue
+        p, q, r, s = e['m'][:4]; f = -1 if (p * s - q * r) / k < 0 else 1; u, v = (d * r - c * s) / k * f, (a * s - b * r) / k; o.append((i, f < 0, u + v > 0 and (f > 0 or bool(t and t['frame'] == 1))))
+    return o
+
+
+def turn(els):
+    """该露手背的手换成手背那一面。"""
+    o = list(els)
+    for i, _, x in palms(els):
+        if x: o[i] = dict(o[i], frame=BACKS[o[i]['frame']])
+    return o
+
+
+def turn_clip(fr, least=8):
+    """整段动作一起换；只露一下（不到 least 帧）的不换，免得手闪一下。开头和结尾照单独一帧的规则，才接得上别的动作。"""
+    P = [palms(f) for f in fr]; o = [list(f) for f in fr]
+    for far in (False, True):
+        q = [next((x for x in p if x[1] == far), None) for p in P]; s = [x and x[2] for x in q]; i = 0
+        while i < len(s):
+            j = i
+            while j < len(s) and s[j] == s[i]: j += 1
+            if s[i] is not None and 0 < i and j < len(s) and j - i < least and s[i - 1] is not None: s[i:j] = [s[i - 1]] * (j - i)
+            i = j
+        for k, (x, y) in enumerate(zip(q, s)):
+            if x and y: e = o[k][x[0]]; o[k][x[0]] = dict(e, frame=BACKS[e['frame']])
+    return o
+
+
+def fit(els):
+    """给一帧加上头盔（在头的最前面）和背包（正面时在身体后面、头发和尾巴前面，背面时压在头发上）的位置。AiPose.cs 的 Fit() 是同一套规则。"""
+    o = list(els); at = lambda *s: [i for i, e in enumerate(o) if e['sym'][7:] in s and e['sym'].startswith('aidupe_')]; hd, tr = at('head')[:1], at('torso')[:1]
+    helm = dict(o[hd[0]], sym='aidupe_helm', frame={1: 1, 2: 2}.get(o[hd[0]]['frame'], 0)) if hd else None
+    if tr: i = tr[0]; back = o[i]['frame'] == 1; o.insert(min([k for k in at('tail', 'hair') if back or k > i] or [i + (not back)]), dict(o[i], sym='aidupe_pack', frame=0))
+    if helm: o.insert(at('head', 'ahoge', 'eyes', 'mouth')[0], helm)
+    return o
 
 
 BEDS = (('pacify_bed', 65, -127), ('sleep_bed', 65, -127), ('_bed_', 65, -127), ('rest_bed', 65, -127), ('healing_bed', 15, -215), ('med_cot', 15, -215), ('sleep_floor', 0, 0), ('pacify_floor', 0, 0), ('restrain_victim', 0, 0))
