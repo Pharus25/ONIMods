@@ -298,6 +298,12 @@ test('他走远了会说明看到的不同是因为换了地方，没走远就�
   assert.doesNotMatch(await runTool(brain, 'look_around', {}), /【走动】/)
 })
 
+test('自己找到的活标明是自己的想法，别人安排的不标', () => {
+  const options = [...STATE.options, { id: 8, what: '挖铜矿', where: '左8格', own: true }, { id: 9, what: '造梯子', own: true }]
+  const text = describeState({ ...STATE, options })
+  assert.match(text, /编号 7：挖掘（砂岩），右边不远处\n- 编号 8：挖铜矿（你自己的想法），左边，有点远\n- 编号 9：造梯子（你自己的想法）$/)
+})
+
 test('看得见的东西写明只是附近的，列不完时说还有', () => {
   const seen = state => /【眼前看得见的东西】(.*)/.exec(describeState({ ...STATE, ...state }))[1]
   assert.equal(seen({}), '（只是附近的，别处还有）餐桌')

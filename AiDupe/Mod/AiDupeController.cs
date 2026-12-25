@@ -10,6 +10,8 @@ namespace AiDupe
     {
         private const float UnavailableLimit = 10f; // 想做的任务连续这么久做不了就放弃（游戏秒）
         private const float StartLimit = 120f;      // 一直没能开始就放弃（游戏秒）
+        private const float BuildLimit = 30f;       // 造东西分几步，中间断得久一点也不算做不了（游戏秒）
+        internal const int MaxInARow = 5;            // 自己找的活，一次最多接连做几处
         private const int MaxSpeechLength = 80;
         private const int MinRest = 30, MaxRest = 600; // 一次歇多久（游戏秒），600 是一个周期
         internal const string Thinking = "……";     // 听到玩家说话后先显示这个，说明他听见了
@@ -17,7 +19,9 @@ namespace AiDupe
 
         private sealed class Intent
         {
-            internal Chore Chore;
+            internal Chore Chore; // 自己下的单刚标记时还没有任务，是 null
+            internal Order Order; // 自己找的活才有
+            internal int Times;   // 自己找的活，已经接连做完几处
             internal string Label;
             internal float SetAt;
             internal float UnavailableSince = -1f;
@@ -39,6 +43,7 @@ namespace AiDupe
         private SpeechBubble bubble;
 
         internal AiSocial Social { get; private set; }
+        private AiIdeas ideas;
 
         private readonly VitalsWatcher vitals = new VitalsWatcher();
         private readonly IdleWatcher idle = new IdleWatcher();
@@ -109,6 +114,8 @@ namespace AiDupe
             character = AiCharacter.Load(id);
             consumer = identity.GetComponent<ChoreConsumer>();
             driver = identity.GetComponent<ChoreDriver>();
+            ideas = new AiIdeas(identity, consumer);
+            Order.RemoveLeftovers();
             intent = null;
             restUntil = 0f;
             lastChore = driver.GetCurrentChore();
@@ -121,10 +128,11 @@ namespace AiDupe
 
         private void Release()
         {
+            DropIntent();
             dupe = null;
             consumer = null;
             driver = null;
-            intent = null;
+            ideas = null;
             Social?.Stop();
             Social = null;
             bubble.Hide();
@@ -157,7 +165,7 @@ namespace AiDupe
         internal JObject Describe(bool canSwitch)
         {
             RequireDupe();
-            JObject state = Perception.Describe(dupe, character, consumer, driver, canSwitch);
+            JObject state = Perception.Describe(dupe, character, consumer, driver, ideas, canSwitch);
             state["key"] = id;
             state["intent"] = Resting ? "歇一会儿" : intent?.Label;
             return state;
@@ -166,10 +174,18 @@ namespace AiDupe
         internal JObject Choose(int choreId, bool canSwitch)
         {
             RequireDupe();
+            Idea idea = ideas.Find(choreId);
+            if (idea != null) return ChooseOwn(idea, canSwitch);
             foreach (Chore.Precondition.Context context in canSwitch ? Perception.AvailableToSwitch(consumer) : Perception.Available(consumer))
             {
                 if (context.chore.id != choreId) continue;
                 restUntil = 0f; // 决定干活，就不歇了
+                if (intent?.Order != null && ReferenceEquals(context.chore, intent.Chore))
+                {
+                    intent.Switch |= canSwitch; // 选的就是自己刚下的单，不用重来
+                    return new JObject { ["chosen"] = intent.Label };
+                }
+                DropIntent();
                 intent = new Intent
                 {
                     Chore = context.chore,
@@ -179,7 +195,36 @@ namespace AiDupe
                 };
                 return new JObject { ["chosen"] = intent.Label };
             }
-            throw new BridgeException("task_unavailable", "这件事现在做不了了，可能已经完成、被别人接手或够不着。请重新看看周围再选。");
+            throw Unavailable();
+        }
+
+        /// <summary>做自己找的活：先替他标记好，之后和别的活一样去做。</summary>
+        private JObject ChooseOwn(Idea idea, bool canSwitch)
+        {
+            if (!ideas.StillGood(idea)) throw Unavailable();
+            DropIntent();
+            restUntil = 0f;
+            Order order = Order.Place(idea, consumer, ideas.MaterialsFor(idea)) ?? throw Unavailable();
+            ideas.CountPlaced(idea);
+            intent = new Intent { Order = order, Label = idea.Label, SetAt = GameClock.Instance.GetTime(), Switch = canSwitch };
+            return new JObject { ["chosen"] = intent.Label };
+        }
+
+        private static BridgeException Unavailable() =>
+            new BridgeException("task_unavailable", "这件事现在做不了了，可能已经完成、被别人接手或够不着。请重新看看周围再选。");
+
+        /// <summary>不做原来打算的事了。自己下的单一起收走，不留给别人。</summary>
+        private void DropIntent()
+        {
+            Order order = intent?.Order;
+            intent = null;
+            order?.Withdraw();
+        }
+
+        /// <summary>玩家关掉了“自己找活”，正在做的也停下。</summary>
+        internal void StopOwnWork()
+        {
+            if (intent?.Order != null) DropIntent();
         }
 
         /// <summary>放下手里的活歇一会儿。seconds 是游戏秒，0 是不歇了。</summary>
@@ -192,7 +237,7 @@ namespace AiDupe
                 return new JObject { ["seconds"] = 0 };
             }
             seconds = Mathf.Clamp(seconds, MinRest, MaxRest);
-            intent = null;
+            DropIntent();
             restUntil = GameClock.Instance.GetTime() + seconds;
             PutDownWork();
             return new JObject { ["seconds"] = seconds };
@@ -224,7 +269,8 @@ namespace AiDupe
                 StayAtRest(ref chosen, ref found);
                 return;
             }
-            if (intent == null || intent.Chore.isComplete) return;
+            if (intent?.Order != null) CheckIntent(); // 做完一处时，在挑下一件事之前就接上
+            if (intent == null || intent.Chore?.isComplete == true) return;
 
             // 求生、紧急和强制任务永远优先，由原版处理。
             if (found && IsVital(chosen.masterPriority.priority_class)) return;
@@ -238,6 +284,12 @@ namespace AiDupe
             }
             if (current != null && IsVital(current.masterPriority.priority_class)) return;
 
+            if (intent.Order != null)
+            {
+                ApplyOwn(current, ref chosen, ref found);
+                return;
+            }
+
             foreach (Chore.Precondition.Context context in intent.Switch ? Perception.AvailableToSwitch(consumer) : Perception.Available(consumer))
             {
                 if (!ReferenceEquals(context.chore, intent.Chore)) continue;
@@ -250,9 +302,33 @@ namespace AiDupe
             if (intent.UnavailableSince < 0f) intent.UnavailableSince = GameClock.Instance.GetTime();
         }
 
+        /// <summary>自己找的活：手上的事做完就去做，玩家叫他换时马上去。</summary>
+        private void ApplyOwn(Chore current, ref Chore.Precondition.Context chosen, ref bool found)
+        {
+            float now = GameClock.Instance.GetTime();
+            bool free = current == null || IsIdle(current);
+            if (!intent.Order.TryContext(out Chore.Precondition.Context context, out bool waiting))
+            {
+                if (free && intent.Order.IsFresh) found = false; // 标记马上就好，先不去做别的
+                if (waiting || intent.Order.IsBuild && !ideas.WorkTime)
+                {
+                    intent.UnavailableSince = -1f; // 别人在运料，或者睡一觉起来接着造，都不算做不了
+                    intent.SetAt = now;
+                }
+                else if (intent.UnavailableSince < 0f) intent.UnavailableSince = now;
+                return;
+            }
+            intent.UnavailableSince = -1f;
+            if (!free && !intent.Switch) return;
+            intent.Switch = false;
+            intent.Chore = intent.Order.Chore;
+            chosen = context;
+            found = true;
+        }
+
         /// <summary>搬东西时，游戏会把几件搬运合成另一个任务来做。</summary>
         private bool IsDoingIntent(Chore current) =>
-            ReferenceEquals(current, intent.Chore) ||
+            current != null && ReferenceEquals(current, intent.Chore) ||
             current is FetchAreaChore && intent.Chore is FetchChore fetch && fetch.fetcher == dupe.gameObject;
 
         private static bool IsVital(PriorityScreen.PriorityClass priority) =>
@@ -305,20 +381,59 @@ namespace AiDupe
         {
             if (intent == null) return;
             float now = GameClock.Instance.GetTime();
-            if (intent.Chore.isComplete)
+            if (intent.Order != null && CheckOwn()) return;
+            if (intent.Chore?.isComplete == true)
                 EndIntent("task_done", intent.Started ? "你做完了：" : "还没等你动手，这件事就已经完成了：");
             else if (IsDoingIntent(driver.GetCurrentChore()))
                 intent.Started = true;
-            else if (intent.UnavailableSince >= 0f && now - intent.UnavailableSince > UnavailableLimit)
+            else if (intent.UnavailableSince >= 0f && now - intent.UnavailableSince > PatienceFor(intent))
                 EndIntent("task_failed", "你没法继续做这件事了：");
             else if (!intent.Started && now - intent.SetAt > StartLimit)
                 EndIntent("task_failed", "你一直没能开始做这件事：");
         }
 
+        /// <summary>自己找的活有没有结果。返回 true 就不用再往下看。</summary>
+        private static float PatienceFor(Intent intent) => intent.Order?.IsBuild == true ? BuildLimit : UnavailableLimit;
+
+        private bool CheckOwn()
+        {
+            switch (intent.Order.Check(IsDoingIntent(driver.GetCurrentChore()), intent.Started))
+            {
+                case Order.States.Done:
+                    if (!KeepGoing()) EndIntent("task_done", intent.Started ? "你做完了：" : "还没等你动手，这件事就已经完成了：");
+                    return true;
+                case Order.States.Cancelled:
+                    ideas.Refuse(intent.Order.Idea);
+                    EndIntent("task_cancelled", "你打算做的事被取消了，大概是有人不想让你做：");
+                    return true;
+            }
+            intent.Chore = intent.Order.Chore;
+            if (intent.UnavailableSince < 0f || GameClock.Instance.GetTime() - intent.UnavailableSince <= PatienceFor(intent)) return false;
+            ideas.Refuse(intent.Order.Idea); // 看着能做其实做不了，今天别再试
+            if (intent.Times == 0) return false;
+            EndIntent("task_done", "你做完了：");
+            return true;
+        }
+
+        /// <summary>一格矿、一株植物很快就做完了，附近还有同样的就接着做，不用每次都重新想。</summary>
+        private bool KeepGoing()
+        {
+            if (!intent.Started || ++intent.Times >= MaxInARow) return false;
+            Idea next = ideas.Next(intent.Order.Idea);
+            if (next == null) return false;
+            intent.Order.Withdraw();
+            Order order = Order.Place(next, consumer, ideas.MaterialsFor(next));
+            if (order == null) return false;
+            intent.Order = order;
+            intent.Chore = null;
+            intent.UnavailableSince = -1f;
+            return true;
+        }
+
         private void EndIntent(string type, string text)
         {
             string label = intent.Label;
-            intent = null;
+            DropIntent();
             EventHub.Publish(type, text + label);
         }
 
@@ -375,7 +490,7 @@ namespace AiDupe
             if (reminded >= Limit || now - since < Interval) return;
             since = now;
             reminded++;
-            EventHub.Publish("idle", "你已经闲了好一会儿，没有什么事要做。可以自言自语、想想自己的目标，也可以就这么发呆。");
+            EventHub.Publish("idle", "你已经闲了好一会儿，没人给你派活。看看身边有没有自己想做的事；也可以自言自语、想想自己的目标，或者就这么发呆。");
         }
     }
 

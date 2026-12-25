@@ -10,7 +10,7 @@ namespace AiDupe
     /// <summary>小人能知道的事：自己的身体、身边的环境、现在能做什么。不提供全图信息。</summary>
     internal static class Perception
     {
-        private const int SightRadius = 10;
+        internal const int SightRadius = 10;
         private const int MaxOptions = 14;
         private const int MaxBuildings = 12;
         private static readonly Regex Tags = new Regex("<[^>]*>");
@@ -81,7 +81,7 @@ namespace AiDupe
             return target == null || target == dupe.gameObject ? null : target;
         }
 
-        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver, bool canSwitch)
+        internal static JObject Describe(MinionIdentity dupe, AiCharacter character, ChoreConsumer consumer, ChoreDriver driver, AiIdeas ideas, bool canSwitch)
         {
             int cell = Grid.PosToCell(dupe.gameObject);
             Chore current = driver.GetCurrentChore();
@@ -96,7 +96,7 @@ namespace AiDupe
                 ["people"] = DescribePeople(dupe, cell),
                 ["buildings"] = buildings,
                 ["moreBuildings"] = more,
-                ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), cell)
+                ["options"] = DescribeOptions(dupe, canSwitch ? AvailableToSwitch(consumer) : Available(consumer), ideas.Offer(), cell)
             };
         }
 
@@ -186,7 +186,7 @@ namespace AiDupe
             return new JArray(names.Take(MaxBuildings));
         }
 
-        private static JArray DescribeOptions(MinionIdentity dupe, IEnumerable<Chore.Precondition.Context> available, int cell)
+        private static JArray DescribeOptions(MinionIdentity dupe, IEnumerable<Chore.Precondition.Context> available, IEnumerable<Idea> ideas, int cell)
         {
             var options = new JArray();
             var seen = new HashSet<string>();
@@ -205,10 +205,12 @@ namespace AiDupe
                 });
                 if (options.Count == MaxOptions) break;
             }
+            foreach (Idea idea in ideas)
+                options.Add(new JObject { ["id"] = idea.Id, ["what"] = idea.Label, ["where"] = Direction(cell, idea.Cell), ["own"] = true });
             return options;
         }
 
-        private static bool InSight(int from, int to)
+        internal static bool InSight(int from, int to)
         {
             if (!Grid.IsValidCell(from) || !Grid.IsValidCell(to)) return false;
             if (Grid.WorldIdx[from] != Grid.WorldIdx[to] || !Grid.IsVisible(to)) return false;

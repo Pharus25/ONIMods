@@ -17,6 +17,16 @@ namespace AiDupe
             }
         }
 
+        /// <summary>选中物体时的菜单只认它自己列表里的图标，别的要自己换上。</summary>
+        private static void SetIcon(KIconButtonMenu.ButtonInfo info, string icon)
+        {
+            Image image = info.buttonGo.GetComponent<KButton>()?.fgImage;
+            Sprite sprite = Assets.GetSprite(icon);
+            if (image == null || sprite == null) return;
+            image.sprite = sprite;
+            image.gameObject.SetActive(true);
+        }
+
         // ---- 来到殖民地 ----
 
         /// <summary>新殖民地：在玩家选好的小人后面加上 AI 小人，由原版一起生成。</summary>
@@ -47,7 +57,7 @@ namespace AiDupe
             }
         }
 
-        /// <summary>殖民地里没有活着的 AI 小人时，打印舱的菜单里会有呼叫按钮。</summary>
+        /// <summary>打印舱的菜单：没有活着的 AI 小人时可以呼叫，有的话可以决定让不让他自己找活。</summary>
         [HarmonyPatch(typeof(Telepad), "OnSpawn")]
         public static class Telepad_OnSpawn
         {
@@ -58,13 +68,36 @@ namespace AiDupe
 
             private static void AddButton(Telepad telepad)
             {
-                if (telepad == null || AiMark.AnyLiving()) return;
+                if (telepad == null) return;
+                if (AiMark.AnyLiving())
+                {
+                    AddIdeasButton(telepad);
+                    return;
+                }
                 if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsGameOver()) return;
                 Game.Instance.userMenu.AddButton(telepad.gameObject, new KIconButtonMenu.ButtonInfo(
                     "action_follow_cam",
                     "呼叫 AI 小人",
                     () => Call(telepad),
                     tooltipText: "让一个由 DeepSeek 当大脑的小人来到殖民地，不占用打印次数。\n没有运行 dsh 时，他会像普通小人一样生活。"));
+            }
+
+            private static void AddIdeasButton(Telepad telepad)
+            {
+                bool on = AiIdeas.Enabled;
+                Game.Instance.userMenu.AddButton(telepad.gameObject, new KIconButtonMenu.ButtonInfo(
+                    "",
+                    on ? "不让他自己找活" : "让他自己找活",
+                    () =>
+                    {
+                        AiIdeas.Enabled = !on;
+                        if (on && AiDupeController.Instance != null) AiDupeController.Instance.StopOwnWork();
+                        Game.Instance.userMenu.Refresh(telepad.gameObject);
+                    },
+                    on_create: info => SetIcon(info, "icon_errand_dig"),
+                    tooltipText: on
+                        ? "AI 小人现在会自己在身边找活干：挖矿、收野生作物、收拾地上的东西，造床、餐桌、梯子、灯和装饰。\n点一下，他就只做你安排的活。"
+                        : "AI 小人现在只做你安排的活。\n点一下，他会自己在身边找活干：挖矿、收野生作物、收拾地上的东西，造床、餐桌、梯子、灯和装饰。"));
             }
 
             private static void Call(Telepad telepad)
@@ -97,18 +130,8 @@ namespace AiDupe
                     "",
                     "说话",
                     () => ChatBox.Open(Perception.Plain(identity.GetProperName())),
-                    on_create: SetIcon,
+                    on_create: info => SetIcon(info, "crew_state_chatty"),
                     tooltipText: "打字跟他说话，也可以请他去做事。他会用头顶的气泡回答。\n需要打开 DeepSeek Harness。"));
-            }
-
-            /// <summary>这个菜单只认它自己列表里的图标，别的要自己换上。</summary>
-            private static void SetIcon(KIconButtonMenu.ButtonInfo info)
-            {
-                Image image = info.buttonGo.GetComponent<KButton>()?.fgImage;
-                Sprite sprite = Assets.GetSprite("crew_state_chatty");
-                if (image == null || sprite == null) return;
-                image.sprite = sprite;
-                image.gameObject.SetActive(true);
             }
         }
 

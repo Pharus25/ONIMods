@@ -95,6 +95,9 @@ python ../test/game.py "column Ladder 0 0 4" "go 爬上去 0 4" "wait 停住 1" 
 | `fall 标签 x y` | 放到半空，让她自己掉下来 |
 | `beside x` | 让别的小人从 x 起每隔 2 格站一个，比较颜色和大小 |
 | `together 标签 Hug x 0` | 和站在 x 的同伴一起做，也可以是 `HighFive`、`FistBump`；写 `chat`、`work` 是等她聊开心、干完活自己做。最后的数大于 0 时，过这么多秒打断同伴。同伴是临时放的，不用存档里受伤的 |
+| `own` | 围一间凉的房间，检查她自己找活的整个过程，日志里每项写“成功”或 FAIL。前面加上 `offline` |
+| `builds` | 同样的房间，检查她自己造梯子、灯、床、餐桌和装饰，以及被取消、收走蓝图和不重复造。前面加上 `offline` |
+| `order`、`noorder` | 接在 `own` 后面写成 `order`（接在 `builds` 后面写 `order 造`）、`save A.sav`、`load A.sav`、`noorder`，检查读档后标记收走、开关还在，并点打印舱的按钮 |
 | `see 标签` | 在日志里记下这一刻告诉插件的位置和看得见的东西 |
 | `tint r g b` | 在现在的颜色上再染暗（1 是不变），试颜色用 |
 | `scale 1.5` | 把游戏的界面缩放改成 150%，之后的 `chat` 会记下输入框和气泡的缩放 |

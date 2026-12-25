@@ -223,6 +223,10 @@ namespace AiDupeShot
                 case "work": yield return Work(s[1], s[2], F(s[3])); break;  // work 标签 建筑编号 秒：造一台机器让她去操作；一台机器有几种工作时写成 建筑编号:工作的类名
                 case "dig": case "build": yield return Aim(s[1], int.Parse(s[2]), int.Parse(s[3]), s[0] == "build", F(s[4])); break;  // dig 标签 dx dy 秒：站着不动，用工具枪对着旁边的格子
                 case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
+                case "own": yield return Own(); break;  // own：她自己找活、接连做、被取消、改主意、关掉开关、收野生作物、收拾地上的东西
+                case "builds": yield return Builds(); break;  // builds：她自己造梯子、灯、床、餐桌、装饰，被取消，不重复造
+                case "order": yield return Pending(s.Length > 1 ? s[1] : "挖"); break;  // order [造]：自己下一张单但不去做，再关掉开关，接着用 save、load
+                case "noorder": yield return NoPending(); break;  // noorder：读档后，她的单已经收走，开关还是关着，再点打印舱的按钮打开
                 case "see": See(s[1]); break;  // see 标签：记下这一刻告诉插件的位置和看得见的东西
                 case "rest": yield return Rest(); break;  // rest：给她几格砂岩去挖，挖到一半叫她休息，看会不会停、到时间会不会接着挖
                 case "chat": yield return Chat(s[1], string.Join(" ", s.Skip(2))); break;  // chat 标签 要说的话：选中她，点“说话”，打字发送，等她回答
@@ -249,6 +253,175 @@ namespace AiDupeShot
             }
             Say($"  {tag} 共 {n} 张，光照 {Grid.LightIntensity[Grid.PosToCell(d)]} 勒克斯");
         }
+
+        void Fill(int c, SimHashes e, float kg) => SimMessages.ReplaceElement(c, e, CellEventLogger.Instance.DebugTool, kg, 295f);
+
+        /// <summary>围一间密闭的凉房间，里面 x -6..3、y 0..top，把她放进去，恢复她自己的行动。</summary>
+        IEnumerator Room(SimHashes wall, int top)
+        {
+            // 测试存档很热，建筑也多。找一块没有建筑的地方，用凉的砂岩围一间房，右边墙里是铜矿，再往右藏一格水。
+            var around = Enumerable.Range(-9, 24).SelectMany(x => Enumerable.Range(-4, 14).Select(y => new CellOffset(x, y))).ToArray();
+            bool empty(int at) => around.All(o => { int c = Grid.OffsetCell(at, o); return Grid.IsValidCell(c) && Grid.WorldIdx[c] == Grid.WorldIdx[home] && !Grid.Foundation[c] && Grid.Element[c].hardness < 255 && Grid.Objects[c, (int)ObjectLayer.Building] == null && Grid.Objects[c, (int)ObjectLayer.Plants] == null; });
+            home = Enumerable.Range(-60, 121).SelectMany(x => Enumerable.Range(-40, 81).Select(y => new CellOffset(x, y))).OrderBy(o => Math.Abs(o.x) + Math.Abs(o.y)).Select(o => Grid.OffsetCell(home, o)).First(empty);
+            foreach (var o in around) Grid.Reveal(Grid.OffsetCell(home, o));
+            for (int x = -9; x <= 14; x++) for (int y = -4; y <= 9; y++)
+            {
+                int c = Grid.OffsetCell(home, x, y); if (Grid.Foundation[c]) continue;
+                bool room = x >= -6 && x <= 3 && y >= 0 && y <= top;
+                Fill(c, room ? SimHashes.Oxygen : x == 8 && y == 2 ? SimHashes.Water : x >= 4 && x <= 6 && y >= 0 && y <= top ? wall : SimHashes.SandStone, room ? 1.8f : 1000f);
+            }
+            yield return Wait(.5f); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor);
+            yield return Wait(1f); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(1f);
+        }
+
+        /// <summary>她自己造东西：床、餐桌、梯子、灯、装饰，被取消、不重复造。</summary>
+        IEnumerator Builds()
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>();
+            Dictionary<string, int> own() => ((IEnumerable<Newtonsoft.Json.Linq.JToken>)((Newtonsoft.Json.Linq.JObject)AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }))["options"]).Where(o => o["own"] != null && ((string)o["what"]).StartsWith("造")).ToDictionary(o => (string)o["what"], o => (int)o["id"]);
+            string intent() { var i = AccessTools.Field(type, "intent").GetValue(body); return i == null ? null : (string)AccessTools.Field(i.GetType(), "Label").GetValue(i); }
+            void choose(int id) => AccessTools.Method(type, "Choose").Invoke(body, new object[] { id, false });
+            void newDay() => AccessTools.Field(Type.GetType("AiDupe.AiIdeas, AiDupe"), "cycle").SetValue(AccessTools.Field(type, "ideas").GetValue(body), -1);
+            string label(string id) => "造" + STRINGS.UI.StripLinkFormatting(Assets.GetBuildingDef(id).Name);
+            List<GameObject> plans() => Components.Prioritizables.Items.Where(p => p != null && p.HasTag("AiDupeOrder") && p.GetComponent<BuildingUnderConstruction>() != null).Select(p => p.gameObject).ToList();
+            List<GameObject> built(string id) => Components.BuildingCompletes.Items.Where(b => b != null && b.Def.PrefabID == id && Grid.GetCellDistance(home, Grid.PosToCell(b.gameObject)) < 20).Select(b => b.gameObject).ToList();
+            void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what);
+            IEnumerator until(Func<bool> ok, float max) { for (float a = Now; Now - a < max && !ok();) { Heal(); yield return null; } }
+            GameObject put(string id, int x, int y) { var def = Assets.GetBuildingDef(id); return def.Build(Grid.OffsetCell(home, x, y), Orientation.Neutral, null, def.DefaultElements(), 293f, false); }
+            void drop(SimHashes e, int x, float kg) => ElementLoader.FindElementByHash(e).substance.SpawnResource(Grid.CellToPosCCC(Grid.OffsetCell(home, x, 0), Grid.SceneLayer.Ore), kg, 295f, byte.MaxValue, 0);
+            IEnumerator make(string id, float max)
+            {
+                var all = own(); if (!all.TryGetValue(label(id), out int n)) { Say("FAIL 没想到要" + label(id) + "，想到的是：" + string.Join("、", all.Keys)); yield break; }
+                int most = 0, before = built(id).Count; bool carried = false, worked = false; float a = Now; choose(n);
+                yield return until(() => { most = Math.Max(most, plans().Count); var c = driver.GetCurrentChore(); carried |= c is FetchAreaChore; worked |= c?.choreType.Id == "Build"; return intent() == null; }, max);
+                Say($"  {label(id)}：{before} → {built(id).Count} 件，用了 {Now - a:0} 秒，位置 {string.Join("、", built(id).Select(b => { var p = Grid.CellToXY(Grid.PosToCell(b)) - Grid.CellToXY(home); return p.x + "," + p.y; }))}");
+                check(label(id) + "：自己运料、动手造好", built(id).Count > before && carried && worked && intent() == null); check(label(id) + "：一次一张蓝图，没有留下", most == 1 && plans().Count == 0);
+            }
+
+            foreach (string id in new[] { "Bed", "DiningTable", "Ladder", "FloorLamp", "CeilingLight", "CrownMoulding", "CornerMoulding", "SmallSculpture" }) foreach (var item in Db.Get().TechItems.resources.Where(t => t.Id == id)) if (!item.IsComplete()) Research.Instance.Get(item.ParentTech).Purchased();
+            foreach (var b in Components.BuildingCompletes.Items.Where(b => b != null && (b.HasTag(RoomConstraints.ConstraintTags.BedType) || b.HasTag(RoomConstraints.ConstraintTags.DiningTableType))).ToList()) Util.KDestroyGameObject(b.gameObject);  // 只是测试用的存档副本
+            newDay(); yield return Room(SimHashes.SandStone, 7);
+            var plan0 = d.GetComponent<Schedulable>().GetSchedule(); bool workTime() => d.GetComponent<Schedulable>().IsAllowed(Db.Get().ScheduleBlockTypes.Work);
+            Say($"  工作时间 {workTime()}，红色警报 {d.GetMyWorld().IsRedAlert()}，准许造 {d.GetComponent<ChoreConsumer>().IsPermittedOrEnabled(Db.Get().ChoreTypes.Build, null)}，一天过了 {GameClock.Instance.GetCurrentCycleAsPercentage():P0}");
+            if (!workTime()) { check("不是工作时间，不想造东西", own().Count == 0); }
+            for (int i = 0; i < 24; i++) plan0.SetBlockGroup(i, Db.Get().ScheduleGroups.Worktime);  // 测试要跑一阵，全天都算工作时间
+            check("现在是工作时间", workTime());
+            for (int x = 1; x <= 3; x++) for (int y = 0; y <= 3; y++) Fill(Grid.OffsetCell(home, x, y), SimHashes.SandStone, 1000f);  // 右边一座 4 格高的台子，跳不上去
+            for (int x = 4; x <= 6; x++) for (int y = 0; y <= 7; y++) Fill(Grid.OffsetCell(home, x, y), SimHashes.SandStone, 1000f);
+            yield return Wait(1f); int ledge = Grid.OffsetCell(home, 2, 4); check("台子现在上不去", !nav.CanReach(ledge));
+            var none = own(); check("身边没有材料，不想造东西", none.Count == 0); if (none.Count > 0) Say("  想到：" + string.Join("、", none.Keys));
+            drop(SimHashes.SandStone, -5, 20000f); drop(SimHashes.Cuprite, -4, 20000f); yield return Wait(2f);
+            Say("  想造：" + string.Join("、", own().Keys)); check("没有电线时不装灯", !own().ContainsKey(label("FloorLamp")) && !own().ContainsKey(label("CeilingLight"))); check("没有人造的地板和天花板，不添装饰", !own().Keys.Any(k => k == label("CrownMoulding") || k == label("CornerMoulding") || k == label("SmallSculpture")));
+
+            int day = GameClock.Instance.GetCycle(); yield return make("Ladder", 120f); check("接好梯子就上得去了，而且不再想接", nav.CanReach(ledge) && !own().ContainsKey(label("Ladder")));
+            var wire = put("Wire", -2, 0); yield return Wait(1f); string lamp = own().ContainsKey(label("FloorLamp")) ? "FloorLamp" : "CeilingLight"; yield return make(lamp, 90f);
+            yield return make("Bed", 90f); bool sameDay = GameClock.Instance.GetCycle() == day; check(sameDay ? "一天最多造 3 次" : "中途过了一天，次数重新算", own().Count == 0 == sameDay); newDay();
+            check("附近有床，不再装灯", !own().ContainsKey(label("FloorLamp")) && !own().ContainsKey(label("CeilingLight")));
+
+            var table = own(); check("想造餐桌", table.ContainsKey(label("DiningTable")));
+            if (table.TryGetValue(label("DiningTable"), out int pick))
+            {
+                driver.StopChore(); choose(pick); yield return until(() => plans().Count > 0, 3f); var plan = plans().FirstOrDefault(); check("放好了蓝图", plan != null);
+                yield return until(() => driver.GetCurrentChore() is FetchAreaChore, 10f); plan?.Trigger((int)GameHashes.Cancel); yield return until(() => intent() == null, 6f); check("你取消蓝图后她放弃，当天不再提", intent() == null && plans().Count == 0 && !own().ContainsKey(label("DiningTable")));
+                newDay(); choose(own()[label("DiningTable")]); yield return until(() => plans().Count > 0, 3f); AccessTools.Method(type, "Rest").Invoke(body, new object[] { 30 }); yield return Wait(1f); check("改去休息，蓝图收走", plans().Count == 0 && intent() == null); AccessTools.Method(type, "Rest").Invoke(body, new object[] { 0 });
+                yield return make("DiningTable", 90f);
+            }
+            int people = Components.LiveMinionIdentities.Items.Count(m => m != null && m.GetMyWorldId() == d.GetMyWorldId()); var spare = new List<GameObject>(); for (int i = 0; i < people; i++) spare.Add(put("DiningTable", i % 3 + 1, 4)); yield return Wait(.5f);
+            check("餐桌够了就不想再造", !own().ContainsKey(label("DiningTable"))); foreach (var b in spare) Util.KDestroyGameObject(b); newDay();
+            for (int x = -6; x <= -5; x++) put("Tile", x, 3); yield return Wait(1f);  // 搭一块人造的天花板
+            string deco = own().Keys.FirstOrDefault(k => k == label("CrownMoulding") || k == label("CornerMoulding")); check("有人造天花板，想添装饰：" + deco, deco != null); if (deco != null) yield return make(deco == label("CrownMoulding") ? "CrownMoulding" : "CornerMoulding", 120f);
+            Say("  最后想造：" + string.Join("、", own().Keys));
+            DebugHandler.ToggleScreenshotMode(); at = Grid.CellToPosCBC(Grid.OffsetCell(home, -1, 3), Grid.SceneLayer.Move); Look(); yield return Wait(.7f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/造好的东西.png"); yield return Wait(.5f); DebugHandler.ToggleScreenshotMode();
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
+        IEnumerator Own()
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var ideas = Type.GetType("AiDupe.AiIdeas, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>();
+            var enabled = AccessTools.Property(ideas, "Enabled");
+            Dictionary<string, int> own() => ((IEnumerable<Newtonsoft.Json.Linq.JToken>)((Newtonsoft.Json.Linq.JObject)AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }))["options"]).Where(o => o["own"] != null).ToDictionary(o => (string)o["what"], o => (int)o["id"]);
+            string intent() { var i = AccessTools.Field(type, "intent").GetValue(body); return i == null ? null : (string)AccessTools.Field(i.GetType(), "Label").GetValue(i); }
+            void choose(int id) => AccessTools.Method(type, "Choose").Invoke(body, new object[] { id, false });
+            int marks() => Components.Diggables.Items.Count(x => x != null && Grid.Solid[x.GetCell()]);  // 刚挖完的标记过一会儿才消失，不算
+            void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what);
+            IEnumerator until(Func<bool> ok, float max) { for (float a = Now; Now - a < max && !ok();) { Heal(); yield return null; } }
+            void fill(int c, SimHashes e, float kg) => SimMessages.ReplaceElement(c, e, CellEventLogger.Instance.DebugTool, kg, 295f);
+
+            const SimHashes ore = SimHashes.Cuprite; yield return Room(ore, 3);
+            var self = AccessTools.Field(type, "ideas").GetValue(body); var world = d.GetMyWorld(); var types = Db.Get().ChoreTypes; var c0 = d.GetComponent<ChoreConsumer>();
+            Say($"  红色警报 {world.IsRedAlert()}，工作时间 {d.GetComponent<Schedulable>().IsAllowed(Db.Get().ScheduleBlockTypes.Work)}，准许挖 {c0.IsPermittedOrEnabled(types.Dig, null)} 收 {c0.IsPermittedOrEnabled(types.Harvest, null)} 扫 {c0.IsPermittedOrEnabled(types.Transport, null)}，工具选了砖 {DigTool.Instance.IsActiveLayer(ToolParameterMenu.FILTERLAYERS.TILES)}，她在 {Grid.PosToCell(d) - home}");
+            for (int y = 3; y >= 0; y--) Say("  " + string.Join(" ", Enumerable.Range(4, 3).Select(x => { int c = Grid.OffsetCell(home, x, y); object call(string m) => AccessTools.Method(ideas, m).Invoke(AccessTools.Method(ideas, m).IsStatic ? null : self, new object[] { c }); return $"{Grid.Element[c].id} {Grid.Temperature[c] - 273:0}度 看得见{Grid.IsVisible(c)} 能挖{call("CanDig")} 安全{call("SafeToDig")};"; })));
+            var found = own(); Say("  自己的想法：" + string.Join("、", found.Keys));
+            string dig = found.Keys.FirstOrDefault(n => n.StartsWith("挖") && n.Contains(Perceived(ore))); check("看到铜矿", dig != null); if (dig == null) yield break;
+            check("同一处编号不变", own()[dig] == found[dig]);
+
+            int solid() => Enumerable.Range(4, 3).Sum(x => Enumerable.Range(0, 4).Count(y => Grid.Solid[Grid.OffsetCell(home, x, y)]));
+            int before = solid(); enabled.SetValue(null, false); check("关掉开关就没有想法", own().Count == 0); enabled.SetValue(null, true);
+            choose(own()[dig]); int most = 0; yield return until(() => { most = Math.Max(most, marks()); return intent() == null; }, 40f);
+            Say($"  挖了 {before - solid()} 格，同时最多 {most} 个标记"); check("自己去挖，挖完自己停", intent() == null && before - solid() > 1 && before - solid() <= 5); check("一次只标一格，没有留下标记", most == 1 && marks() == 0);
+
+            found = own(); dig = found.Keys.FirstOrDefault(n => n.StartsWith("挖")); Say("  还能挖：" + dig);
+            if (dig != null)
+            {
+                driver.StopChore(); choose(found[dig]); yield return null; yield return null; yield return null; check("标上了", marks() == 1);
+                var mark = Components.Diggables.Items.First(x => x != null); int cell = mark.GetCell(); check("只留给她", (mark.chore as StandardChoreBase)?.overrideTarget == d.GetComponent<ChoreConsumer>());
+                mark.gameObject.Trigger((int)GameHashes.Cancel); yield return until(() => intent() == null, 6f); check("玩家取消后她放弃", intent() == null && marks() == 0);
+                bool again = false; foreach (var kv in own().Where(o => o.Key == dig)) { choose(kv.Value); yield return null; yield return null; again = Components.Diggables.Items.Any(x => x != null && x.GetCell() == cell); }
+                check("当天不再标同一格", !again);
+                AccessTools.Method(type, "Rest").Invoke(body, new object[] { 30 }); yield return Wait(1f); check("改去休息，标记收走", marks() == 0 && intent() == null); AccessTools.Method(type, "Rest").Invoke(body, new object[] { 0 });
+            }
+
+            // 她正在挖玩家标的砂岩时，自己找的活等手上的做完；玩家叫她换，就马上换。
+            foreach (bool asked in new[] { false, true })
+            {
+                d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); for (int x = 4; x <= 6; x++) for (int y = 0; y <= 3; y++) fill(Grid.OffsetCell(home, x, y), ore, 1000f);  // 把挖掉的铜矿补上
+                int hard = Grid.OffsetCell(home, -7, asked ? 1 : 0); fill(hard, SimHashes.SandStone, 1800f); yield return Wait(.3f);
+                var ordered = DigTool.PlaceDig(hard); yield return until(() => driver.GetCurrentChore()?.choreType.Id == "Dig" && !nav.IsMoving(), 15f);
+                found = own(); dig = found.Keys.FirstOrDefault(n => n.Contains(Perceived(ore))); if (dig == null) { Say("FAIL 没有铜矿可以换"); break; }
+                AccessTools.Method(type, "Choose").Invoke(body, new object[] { found[dig], asked }); bool wall = true; int start = solid();
+                yield return until(() => { if (solid() < start) { wall = Grid.Solid[hard]; return true; } return intent() == null; }, 40f);
+                check(asked ? "玩家叫她换，马上去挖铜矿" : "先挖完玩家标的，再去挖铜矿", solid() < start && wall == asked);
+                yield return until(() => intent() == null && !Grid.Solid[hard], 40f); check("两边都做完了", intent() == null && !Grid.Solid[hard] && marks() == 0);
+            }
+
+            var plant = Util.KInstantiate(Assets.GetPrefab("BasicSingleHarvestPlant"), Grid.CellToPosCBC(Grid.OffsetCell(home, 1, 0), Grid.SceneLayer.BuildingBack)); plant.SetActive(true); yield return Wait(.5f); plant.GetComponent<Growing>().OverrideMaturityLevel(1f); yield return until(() => plant.GetComponent<Harvestable>().CanBeHarvested, 5f);
+            found = own(); string pick = found.Keys.FirstOrDefault(n => n.StartsWith("收野生的")); check("看到野生作物：" + pick, pick != null);
+            if (pick != null) { choose(found[pick]); bool worked = false; yield return until(() => { worked |= driver.GetCurrentChore()?.choreType.Id == "Harvest"; return intent() == null; }, 30f); check("去收了，没有重复收", worked && intent() == null && !own().ContainsKey(pick)); }
+
+            string why; var def = Assets.GetBuildingDef("StorageLocker"); int spot = Grid.OffsetCell(home, -2, 0); if (!def.IsValidPlaceLocation(null, spot, Orientation.Neutral, out why)) Say("  仓库位置：" + why);
+            var locker = def.Build(spot, Orientation.Neutral, null, def.DefaultElements(), 293f, false); yield return Wait(.5f);
+            foreach (var p in Components.Pickupables.Items.Where(p => p != null && !p.HasTag(GameTags.Stored) && p.GetComponent<MinionIdentity>() == null && Perception(p)).ToList()) Util.KDestroyGameObject(p.gameObject);  // 别的东西先清掉
+            bool Perception(Pickupable p) { var a = Grid.CellToXY(home); var b = Grid.CellToXY(Grid.PosToCell(p.gameObject)); return Math.Abs(a.x - b.x) <= 20 && Math.Abs(a.y - b.y) <= 20; }
+            var rock = ElementLoader.FindElementByHash(SimHashes.SandStone).substance.SpawnResource(Grid.CellToPosCCC(Grid.OffsetCell(home, 2, 0), Grid.SceneLayer.Ore), 100f, 295f, byte.MaxValue, 0);
+            var filter = locker.GetComponent<TreeFilterable>(); filter.UpdateFilters(new HashSet<Tag> { SimHashes.SandStone.CreateTag() }); locker.GetComponent<Storage>().SetOnlyFetchMarkedItems(true); yield return Wait(2f);
+            found = own(); string tidy = found.Keys.FirstOrDefault(n => n.StartsWith("收拾") && n.Contains(Perceived(SimHashes.SandStone))); check("看到地上的东西：" + tidy, tidy != null);
+            if (tidy != null) { choose(found[tidy]); yield return until(() => intent() == null, 30f); check("收进仓库", locker.GetComponent<Storage>().MassStored() > 0f && intent() == null); }
+            check("地板没挖，水没漏", Enumerable.Range(-6, 10).All(x => Grid.Solid[Grid.OffsetCell(home, x, -1)]) && Grid.Solid[Grid.OffsetCell(home, 7, 2)]);
+            Say("  最后的想法：" + string.Join("、", own().Keys));
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
+        IEnumerator Pending(string kind)
+        {
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null);
+            var options = (Newtonsoft.Json.Linq.JArray)((Newtonsoft.Json.Linq.JObject)AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }))["options"];
+            var idea = options.FirstOrDefault(o => o["own"] != null && ((string)o["what"]).StartsWith(kind)); if (idea == null) { Say("FAIL 没有可以" + kind + "的"); yield break; }
+            AccessTools.Method(type, "Choose").Invoke(body, new object[] { (int)idea["id"], false }); yield return Wait(.3f); AccessTools.Property(Type.GetType("AiDupe.AiIdeas, AiDupe"), "Enabled").SetValue(null, false);
+            Say("  带标签的单 " + Components.Prioritizables.Items.Count(x => x != null && x.HasTag("AiDupeOrder")));
+        }
+
+        IEnumerator NoPending()
+        {
+            var enabled = AccessTools.Property(Type.GetType("AiDupe.AiIdeas, AiDupe"), "Enabled"); int left = Components.Prioritizables.Items.Count(x => x != null && x.HasTag("AiDupeOrder"));
+            Say((left == 0 ? "  成功 " : "FAIL ") + "读档后没有留下她的单"); Say(!(bool)enabled.GetValue(null) ? "  成功 开关还是关着" : "FAIL 开关没有存下来");
+            DebugHandler.ToggleScreenshotMode(); var pod = Components.Telepads.Items[0]; at = pod.transform.position; Look(); SelectTool.Instance.Select(pod.GetComponent<KSelectable>());
+            foreach (bool on in new[] { true, false, true })
+            {
+                yield return Wait(.7f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/开关_{(on ? "关着" : "开着")}.png"); yield return Wait(.3f);
+                var button = UnityEngine.Object.FindObjectsOfType<KButton>().FirstOrDefault(b => b.GetComponentsInChildren<LocText>().Any(t => t.text.Contains("自己找活"))); if (button == null) { Say("FAIL 菜单里没有开关"); yield break; }
+                button.SignalClick(KKeyCode.Mouse0); yield return Wait(.2f); Say(((bool)enabled.GetValue(null) == on ? "  成功 " : "FAIL ") + "点一下，变成" + (on ? "开" : "关"));
+            }
+            SelectTool.Instance.Select(null); DebugHandler.ToggleScreenshotMode();
+        }
+        static string Perceived(SimHashes e) => System.Text.RegularExpressions.Regex.Replace(ElementLoader.FindElementByHash(e).name, "<[^>]*>", "");
 
         void See(string tag)
         {
