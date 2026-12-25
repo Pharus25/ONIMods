@@ -7,10 +7,13 @@ namespace AiDupe
     /// <summary>跟在小人头顶的对话气泡，使用游戏状态气泡的图片。</summary>
     internal sealed class SpeechBubble : MonoBehaviour
     {
-        private const float MaxTextWidth = 260f;
+        private const float Size = 0.75f; // 整个气泡相对游戏界面的大小，嫌大嫌小改这里
+        private const float MaxTextWidth = 300f;
         private const float ImageScale = 3.2f; // 原图较大，按这个倍数缩小边框
         private static readonly Vector2 TailSize = new Vector2(23f, 25f);
         private const float TailOverlap = 6f; // 尖角盖住底边黑线，和气泡连成一体
+        private Canvas canvas;
+        private Canvas gameCanvas; // 游戏自己的界面，大小跟着它走
         private RectTransform panel;
         private LayoutElement layout;
         private TextMeshProUGUI label;
@@ -45,17 +48,20 @@ namespace AiDupe
         private void Follow()
         {
             if (Camera.main == null) return;
+            if (gameCanvas != null) canvas.scaleFactor = gameCanvas.scaleFactor * Size; // 玩家随时可能改界面缩放或窗口大小
             panel.position = (Vector2)Camera.main.WorldToScreenPoint(speaker.position + Vector3.up * 2f)
-                + Vector2.up * (TailSize.y - TailOverlap);
+                + Vector2.up * (TailSize.y - TailOverlap) * canvas.scaleFactor;
         }
 
         private void Build()
         {
             var canvasObject = new GameObject("AiDupeSpeech", typeof(Canvas));
             canvasObject.transform.SetParent(transform, false);
-            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = -1; // 在游戏界面下面，不挡按钮
+            gameCanvas = GameScreenManager.Instance.GetParent(GameScreenManager.UIRenderTarget.ScreenSpaceOverlay)
+                .GetComponentInParent<Canvas>().rootCanvas;
 
             var panelObject = new GameObject("Panel", typeof(RectTransform), typeof(Image),
                 typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
@@ -83,7 +89,7 @@ namespace AiDupe
             layout = textObject.GetComponent<LayoutElement>();
             label = textObject.GetComponent<TextMeshProUGUI>();
             if (Localization.FontAsset != null) label.font = Localization.FontAsset; // 含中文字形
-            label.fontSize = 15f;
+            label.fontSize = 17f;
             label.color = new Color(0.13f, 0.13f, 0.16f);
             label.richText = false;
             label.raycastTarget = false;

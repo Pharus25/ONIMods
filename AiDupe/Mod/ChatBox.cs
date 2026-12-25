@@ -12,7 +12,7 @@ namespace AiDupe
     internal sealed class ChatBox : KScreen
     {
         private const int MaxLength = 200;
-        private const float Width = 460f;
+        private const float Width = 520f;
         private const string Help = "回车发送，Esc 关闭";
         private static readonly Color Ink = new Color(0.13f, 0.13f, 0.16f);
         private static readonly Color Faint = new Color(0.13f, 0.13f, 0.16f, 0.55f);
@@ -148,14 +148,14 @@ namespace AiDupe
             background.pixelsPerUnitMultiplier = 3.2f;
 
             var group = panel.GetComponent<VerticalLayoutGroup>();
-            group.padding = new RectOffset(18, 18, 12, 28);
+            group.padding = new RectOffset(18, 18, 12, 32);
             group.spacing = 6f;
             group.childForceExpandHeight = false;
             panel.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            talk = AddText("Talk", panel.transform, Prompt, 15f, Ink);
+            talk = AddText("Talk", panel.transform, Prompt, 18f, Ink);
             BuildInput();
-            hint = AddText("Hint", panel.transform, Help, 12f, Faint);
+            hint = AddText("Hint", panel.transform, Help, 14f, Faint);
         }
 
         private void BuildInput()
@@ -163,7 +163,7 @@ namespace AiDupe
             var field = new GameObject("Input", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             field.transform.SetParent(panel.transform, false);
             field.GetComponent<Image>().color = new Color(0.13f, 0.13f, 0.16f, 0.1f);
-            field.GetComponent<LayoutElement>().preferredHeight = 32f;
+            field.GetComponent<LayoutElement>().preferredHeight = 38f;
 
             var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
             var area = viewport.GetComponent<RectTransform>();
@@ -191,7 +191,7 @@ namespace AiDupe
 
         private static TextMeshProUGUI AddLine(string name, Transform parent, string text, Color color)
         {
-            TextMeshProUGUI line = AddText(name, parent, text, 16f, color);
+            TextMeshProUGUI line = AddText(name, parent, text, 19f, color);
             line.alignment = TextAlignmentOptions.MidlineLeft;
             line.textWrappingMode = TextWrappingModes.NoWrap;
             Fill(line.rectTransform);

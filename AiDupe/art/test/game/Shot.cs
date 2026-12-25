@@ -166,6 +166,8 @@ namespace AiDupeShot
                         ScreenCapture.CaptureScreenshot($"{cfg[1]}/{s[1]}_{i:000}.png"); yield return Wait(.4f);
                     }
                     ManagementMenu.Instance.CloseAll(); DebugHandler.ToggleScreenshotMode(); yield return Wait(.5f); break;
+                case "scale":  // scale 1.5：改游戏的界面缩放（1 是 100%），看输入框和气泡会不会跟着变
+                    foreach (var u in FindObjectsOfType<KCanvasScaler>()) u.SetUserScale(F(s[1])); yield return Wait(.5f); break;
                 case "tint": k.TintColour = new Color(F(s[1]), F(s[2]), F(s[3])); break;  // tint r g b：在现在的颜色上再染暗，试颜色用
                 case "tile":  // tile x0 x1 y0 y1：铺一片砖，用来搭平台
                     var brick = Assets.GetBuildingDef("Tile");
@@ -279,6 +281,7 @@ namespace AiDupeShot
             input.text = words; yield return Wait(.3f); Snap(); yield return Wait(.3f);
             input.onSubmit.Invoke(input.text); yield return Wait(.5f); Say($"  发送后剩下“{input.text}”，还在输入 {input.isFocused}"); Snap();
             var bubble = UnityEngine.Object.FindObjectsOfType<Canvas>().FirstOrDefault(c => c.name == "AiDupeSpeech"); string last = "";
+            Say($"  缩放：输入框 {input.transform.lossyScale.x:0.00}，气泡 {(bubble == null ? "没有" : bubble.scaleFactor.ToString("0.00"))}");
             for (float a = Now; Now - a < 15f;)
             {
                 string t = bubble == null ? "" : string.Join("", bubble.GetComponentsInChildren<TMPro.TextMeshProUGUI>().Select(x => x.text));
