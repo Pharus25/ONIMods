@@ -1,25 +1,59 @@
 const list = items => items.map(item => `- ${item}`).join('\n')
 
+/**
+ * 小人不知道具体数值，只有感觉。每一档是 [从多少起, 感觉]，从高到低排；null 是没什么感觉，不用提。
+ * 饱腹 82.5、25，压力 60，健康 85、66、33，尿意 40 是游戏自己的界线；
+ * 饱腹 25、压力 60、呼吸 45 也和模组 VitalsWatcher 的提醒一致，要改就一起改。
+ */
+const FEELINGS = {
+  calories: [[95, '吃得很饱'], [82.5, null], [50, '有点饿'], [25, '很饿'], [-Infinity, '饿得发慌']],
+  stress: [[80, '快崩溃了'], [60, '压力很大'], [40, '有点烦躁'], [20, null], [-Infinity, '心情很放松']],
+  stamina: [[70, null], [40, '有点累'], [15, '很困'], [-Infinity, '困得睁不开眼']],
+  breath: [[75, null], [45, '有点憋气'], [-Infinity, '喘不过气']],
+  health: [[100, null], [85, '有点小擦伤'], [66, '身上有些疼'], [33, '伤得不轻'], [-Infinity, '伤得很重']],
+  bladder: [[80, '快憋不住了'], [40, '有点想上厕所'], [-Infinity, null]],
+}
+const WARMTH = [[72, '烫得危险'], [33, '很热'], [10, '不冷不热'], [-Infinity, '很冷']]
+const ABSOLUTE_ZERO = -273 // 真空没有温度，游戏给的是绝对零度
+
+const feel = (levels, value) => levels.find(([from]) => value >= from)[1]
+
+function describeBody(self) {
+  const felt = Object.entries(FEELINGS)
+    .filter(([key]) => self[key] != null)
+    .map(([key, levels]) => feel(levels, self[key]))
+    .filter(Boolean)
+  return felt.length ? felt.join('，') : '没什么不舒服'
+}
+
+/** 把模组给的“右3格上2格”换成大概的方向和远近；“就在身边”这类原样返回。 */
+export function describeWhere(where) {
+  const [, side, across = 0, level, along = 0] = /^(?:([左右])(\d+)格)?(?:([上下])(\d+)格)?$/.exec(where) ?? []
+  const x = Number(across), y = Number(along), far = Math.max(x, y)
+  if (!far) return where
+  // 偏得不多的方向不提，例如右 9 格上 1 格就是右边。
+  const direction = `${x * 3 >= y ? side ?? '' : ''}${y * 3 >= x ? level ?? '' : ''}`
+  return `${direction}${direction.length > 1 ? '方' : '边'}${far <= 5 ? '不远处' : far <= 15 ? '，有点远' : '，很远'}`
+}
+
 /** 把模组给的状态写成小人能直接感受到的处境。 */
 export function describeState(state) {
   const { self, time, place } = state
-  const body = [
-    ['压力', self.stress], ['饱腹', self.calories], ['精力', self.stamina],
-    ['呼吸', self.breath], ['健康', self.health], ['尿意', self.bladder],
-  ].filter(([, value]) => value != null).map(([label, value]) => `${label} ${value}%`).join('，')
-
   const lines = [
     `【现在】第 ${time.cycle} 天，${time.night ? '夜里' : '白天'}${time.schedule ? `，日程是“${time.schedule}”` : ''}`,
-    `【身体】${body}`,
+    `【身体】${describeBody(self)}`,
     `【手上的事】${state.doing ?? '没有'}${state.intent ? `；你打算做：${state.intent}` : ''}`,
   ]
-  if (place) lines.push(`【所在】周围是${place.element}（${place.breathable ? '可以呼吸' : '不能呼吸'}），${place.temperatureC}℃`)
+  if (place) {
+    const warmth = place.temperatureC > ABSOLUTE_ZERO ? `，${feel(WARMTH, place.temperatureC)}` : ''
+    lines.push(`【所在】周围是${place.element}（${place.breathable ? '可以呼吸' : '不能呼吸'}）${warmth}`)
+  }
   if (state.people.length) {
-    lines.push(`【身边的人】\n${list(state.people.map(p => `${p.name}，${p.where}${p.doing ? `，正在${p.doing}` : ''}`))}`)
+    lines.push(`【身边的人】\n${list(state.people.map(p => `${p.name}，${describeWhere(p.where)}${p.doing ? `，正在${p.doing}` : ''}`))}`)
   }
   if (state.buildings.length) lines.push(`【看得见的东西】${state.buildings.join('、')}`)
   lines.push(state.options.length
-    ? `【可以做的事】\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.where ? `，${o.where}` : ''}`))}`
+    ? `【可以做的事】\n${list(state.options.map(o => `编号 ${o.id}：${o.what}${o.where ? `，${describeWhere(o.where)}` : ''}`))}`
     : '【可以做的事】暂时没有')
   return lines.join('\n')
 }

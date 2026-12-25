@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Brain } from '../lib/brain.js'
 import { Bridge } from '../lib/bridge.js'
 import { Memory } from '../lib/memory.js'
+import { describeState, describeWhere } from '../lib/prompt.js'
 import { toolSpecs } from '../lib/tool-specs.js'
 
 const STATE = {
@@ -136,7 +137,7 @@ test('连上游戏后唤醒小人，说明他是谁和处境，动作传回游�
 
   assert.equal(sessions.created[0].agentPreset, 'oni-dupe')
   const { text } = sessions.prompts[0]
-  for (const part of ['你叫Ada', '好奇的人', '说话爱打比方', '怕黑', '压力 35%', 'Max，右3格', '编号 7：挖掘（砂岩），右4格']) assert.ok(text.includes(part), part)
+  for (const part of ['你叫Ada', '好奇的人', '说话爱打比方', '怕黑', '【身体】有点饿\n', '不冷不热', 'Max，右边不远处', '编号 7：挖掘（砂岩），右边不远处']) assert.ok(text.includes(part), part)
   assert.ok(!text.includes('尿意'), '没有的数值不显示')
   assert.deepEqual(game.calls, [['/choose', { id: 7 }], ['/say', { text: '我去挖矿啦' }]])
   assert.deepEqual(results, ['你决定去做：挖掘（砂岩）', '你说：“我去挖矿啦”'])
@@ -278,4 +279,34 @@ test('预设只开放该有的工具，且每个工具都存在', () => {
   const allowed = [...patch.matchAll(/allow: \[(.+)\]/g)].map(m => m[1].split(', '))
   assert.deepEqual(allowed, [['look_around', 'choose_task', 'say', 'remember', 'set_goal'], ['create_character']])
   assert.deepEqual(toolSpecs(() => null).map(t => t.name).sort(), allowed.flat().sort())
+})
+
+test('身体状况写成感觉，不出现数字；没感觉的不提', () => {
+  const body = self => /【身体】(.*)/.exec(describeState({ ...STATE, self: { ...STATE.self, ...self } }))[1]
+  const fine = { stress: 30, calories: 90, stamina: 80, breath: 100, health: 100, bladder: 20 }
+  assert.equal(body(fine), '没什么不舒服')
+  assert.equal(body({ ...fine, calories: 100, stress: 0 }), '吃得很饱，心情很放松')
+  assert.equal(body({ stress: 100, calories: 0, stamina: 0, breath: 0, health: 0, bladder: 100 }),
+    '饿得发慌，快崩溃了，困得睁不开眼，喘不过气，伤得很重，快憋不住了')
+  // 正好在界线上，以及模组发出提醒的那一刻，说法要对得上。
+  assert.equal(body({ ...fine, calories: 83 }), '没什么不舒服')
+  assert.equal(body({ ...fine, calories: 82 }), '有点饿')
+  assert.equal(body({ ...fine, calories: 24, breath: 44, stress: 61 }), '饿得发慌，压力很大，喘不过气')
+  assert.equal(body({ stress: null, calories: null, stamina: null, breath: null, health: null, bladder: null }), '没什么不舒服')
+})
+
+test('温度和距离写成大概的感觉', () => {
+  const place = temperatureC => /【所在】(.*)/.exec(describeState({ ...STATE, place: { ...STATE.place, temperatureC } }))[1]
+  assert.match(place(9.9), /，很冷$/)
+  assert.match(place(10), /，不冷不热$/)
+  assert.match(place(33), /，很热$/)
+  assert.match(place(80), /，烫得危险$/)
+  assert.match(place(-273.1), /（可以呼吸）$/)
+
+  assert.equal(describeWhere('就在身边'), '就在身边')
+  assert.equal(describeWhere('左2格'), '左边不远处')
+  assert.equal(describeWhere('下8格'), '下边，有点远')
+  assert.equal(describeWhere('右6格上4格'), '右上方，有点远')
+  assert.equal(describeWhere('右9格上1格'), '右边，有点远')
+  assert.equal(describeWhere('左1格下30格'), '下边，很远')
 })
