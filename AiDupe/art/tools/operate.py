@@ -485,6 +485,7 @@ def treadmill(q, n):
         for e in els:
             if e['sym'] == 'aidupe_eyes': e['frame'] = 1 if k % n < n - 1 else 1
             if e['sym'] == 'aidupe_mouth': e['frame'] = 1 if k < n // 2 else 6
+            if e['sym'] == 'aidupe_hand': e['frame'] = 1  # 轮子里的手放松，不跟着跑步握拳
         p['done'] = els; hs = [e['m'][4:] for e in els if e['sym'] == 'aidupe_hand']; p['wn'], p['wf'] = hs[0], hs[-1]; t = next(e['m'] for e in els if e['sym'] == 'aidupe_torso'); q0 = mul(t, TORSO0I); h_ = at(q0, HIP); p.update(x=h_[0] - HIP[0], y=h_[1] - HIP[1], lean=angle(q0), rot=0., sq=0.); hd_ = next(e['m'] for e in els if e['sym'] == 'aidupe_head'); p.update(hr=angle(mul(hd_, HEAD0I)) - angle(q0)); p.update({k: STAND[k] for k in SOFTS})
         tail = next(e['m'] for e in els if e['sym'] == 'aidupe_tail'); hr_ = next(e['m'] for e in els if e['sym'] == 'aidupe_hair'); p.update(tl=angle(tail), ha=angle(hr_) - damp(angle(q0)))
 

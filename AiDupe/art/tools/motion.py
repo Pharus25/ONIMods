@@ -97,15 +97,18 @@ def walk(k, n=36, w=1.):
                ah=w * (-8 + 8 * S(2 * ph - 1.4)), ear_r=w * 7 * S(2 * ph - 1), ear_l=-w * 7 * S(2 * ph - 1), legs=legs)
 
 
-# ---------- 跑步：身体前倾，长发和尾巴往后飘，两脚都有离地的瞬间 ----------
+# ---------- 跑步：身体前倾，两手握拳，长发和尾巴往后飘，两脚都有离地的瞬间 ----------
 def run(k, n=16, w=1.):
     ph = TAU * k / n; c, hop = C(ph), abs(S(ph)); y = w * (3 - 18 * abs(c) ** 1.5)
     def one(p, x):  # p=0 在最前，pi 在最后，回摆时抬脚
         th = -52 * C(p); sw = max(0., -S(p)); fr = 2 if sw > .5 else 1 if sw > .12 else 3; air = abs(C(p)) ** 1.5 * 13; return leg(x, -63 + y, w * (4 + th), fr if w > .35 else 0, w * (16 * sw + air * .7))
     l = C(ph - .35)  # 手肘弯着，和同侧的腿反着摆
-    return rig(bob=y, lean=8 * w, squash=w * .035 * (hop * 2 - 1), head=w * (-5 - 2.5 * C(2 * ph - .5)), head_y=w * 3 * C(2 * ph - 2.4), **arms(w, (10 + 25 * c, -34 + 30 * l), (-2 + 22 * c, 30 + 28 * l)),
+    o = rig(bob=y, lean=8 * w, squash=w * .035 * (hop * 2 - 1), head=w * (-5 - 2.5 * C(2 * ph - .5)), head_y=w * 3 * C(2 * ph - 2.4), **arms(w, (10 + 25 * c, -34 + 30 * l), (-2 + 22 * c, 30 + 28 * l)),
                skirt=w * (3 + 3 * C(ph - .6)), skirt_w=w * (.05 * C(2 * ph - 1) - .04), tail=w * (16 + 9 * C(2 * ph - 1.6)), tail_s=w * .1 * C(2 * ph - 2.4), hair=w * (15 + 3 * C(2 * ph - 1.4)), hair_l=1 - .1 * w, hair_s=w * (-.16 + .08 * C(2 * ph - 2)),
                ah=w * (-16 + 9 * C(2 * ph - 1.8)), ear_r=w * (-8 + 9 * C(2 * ph - 1.2)), ear_l=w * (-8 - 9 * C(2 * ph - 1.2)), legs=(one(ph, -25 + 17 * w), one(ph + np.pi, 19 - 5 * w)))
+    for e in o:
+        if e['sym'] == 'aidupe_hand' and w > .35: e['frame'] = 0  # 握拳；刚起跑和快停下时松开
+    return o
 
 
 def seq(f, n, pre, pst):
