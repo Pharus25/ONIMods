@@ -116,6 +116,8 @@ namespace AIDupe
             dupe = identity;
             string name = ModSettings.Current.DupeName;
             if (identity.GetProperName() != name) identity.SetName(name); // 名字以模组配置为准
+            identity.genderStringKey = AIDupeStats.Gender; // 以前来的可能存成了别的性别
+            identity.SetGender(AIDupeStats.Gender);
             id = AiMark.IdOf(identity);
             character = AiCharacter.Load(id);
             consumer = identity.GetComponent<ChoreConsumer>();
@@ -292,7 +294,7 @@ namespace AIDupe
             if (order == null)
             {
                 dupe.gameObject.AddOrGet<Notifier>().Add(new Notification("那里现在造不了了：" + idea.Label, NotificationType.BadMinor,
-                    (_, __) => "位置被占了、够不着，或者材料不够了。他还想造的话会重新问你。", click_focus: dupe.transform));
+                    (_, __) => "位置被占了、够不着，或者材料不够了。她还想造的话会重新问你。", click_focus: dupe.transform));
                 EventHub.Publish("task_failed", "照看殖民地的人同意你" + idea.Label + "，可是你看中的地方现在造不了了。还想造就重新问。", urgent: true);
                 return;
             }

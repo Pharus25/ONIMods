@@ -45,7 +45,7 @@ namespace AIDupe
             KAnimGroupFile.Group swaps = KAnimGroupFile.GetGroup(Swaps), interacts = KAnimGroupFile.GetGroup(Interacts);
             if (artFile == null || moves == null || swaps == null || interacts == null)
             {
-                Log.Warn("没有找到 AI 小人的贴图或动作，他会保持原版长相。");
+                Log.Warn("没有找到 AI 小人的贴图或动作，她会保持原版长相。");
                 return;
             }
             Put(swaps, artFile);

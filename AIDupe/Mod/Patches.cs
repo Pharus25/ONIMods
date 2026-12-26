@@ -79,7 +79,7 @@ namespace AIDupe
                     "action_follow_cam",
                     "呼叫 AI 小人",
                     () => Call(telepad),
-                    tooltipText: "让一个由 DeepSeek 当大脑的小人来到殖民地，不占用打印次数。\n没有运行 dsh 时，他会像普通小人一样生活。"));
+                    tooltipText: "让一个由 DeepSeek 当大脑的小人来到殖民地，不占用打印次数。\n没有运行 dsh 时，她会像普通小人一样生活。"));
             }
 
             private static void AddIdeasButton(Telepad telepad)
@@ -87,7 +87,7 @@ namespace AIDupe
                 bool on = AiIdeas.Enabled;
                 Game.Instance.userMenu.AddButton(telepad.gameObject, new KIconButtonMenu.ButtonInfo(
                     "",
-                    on ? "不让他自己找活" : "让他自己找活",
+                    on ? "不让她自己找活" : "让她自己找活",
                     () =>
                     {
                         AiIdeas.Enabled = !on;
@@ -96,8 +96,8 @@ namespace AIDupe
                     },
                     on_create: info => SetIcon(info, "icon_errand_dig"),
                     tooltipText: on
-                        ? "AI 小人现在会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。闲得无聊时会出门探索。\n点一下，他就只做你安排的活，也不出门。"
-                        : "AI 小人现在只做你安排的活。\n点一下，他会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。闲得无聊时会出门探索。"));
+                        ? "AI 小人现在会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。闲得无聊时会出门探索。\n点一下，她就只做你安排的活，也不出门。"
+                        : "AI 小人现在只做你安排的活。\n点一下，她会自己在身边找活干：挖矿、收野生作物、收拾地上的东西。想造床、餐桌、梯子、灯和装饰时，会先问你。闲得无聊时会出门探索。"));
             }
 
             private static void Call(Telepad telepad)
@@ -131,11 +131,11 @@ namespace AIDupe
                     "说话",
                     () => ChatBox.Open(Perception.Plain(identity.GetProperName())),
                     on_create: info => SetIcon(info, "crew_state_chatty"),
-                    tooltipText: "打字跟他说话，也可以请他去做事。他会用头顶的气泡回答。\n需要打开 DeepSeek Harness。"));
+                    tooltipText: "打字跟她说话，也可以请她去做事。她会用头顶的气泡回答。\n需要打开 DeepSeek Harness。"));
                 string asking = AIDupeController.Instance.Asking;
                 if (asking == null) return;
-                AddAnswer(identity, AIDupeController.Yes + asking, "icon_errand_toggle", true, "放下蓝图，他自己运料、动手造。\n淡黄色的虚影就是他想造的位置。");
-                AddAnswer(identity, AIDupeController.No, "action_cancel", false, "他想" + asking + "。\n点一下，他今天不会再提。");
+                AddAnswer(identity, AIDupeController.Yes + asking, "icon_errand_toggle", true, "放下蓝图，她自己运料、动手造。\n淡黄色的虚影就是她想造的位置。");
+                AddAnswer(identity, AIDupeController.No, "action_cancel", false, "她想" + asking + "。\n点一下，她今天不会再提。");
             }
 
             private static void AddAnswer(MinionIdentity identity, string text, string icon, bool yes, string tooltip)

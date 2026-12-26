@@ -25,7 +25,7 @@ namespace AIDupe
             notifier = dupe.gameObject.AddOrGet<Notifier>();
             notification = new Notification(
                 Perception.Plain(dupe.GetProperName()) + "想" + idea.Label + "，等你同意", NotificationType.Neutral,
-                (_, __) => "点一下，看看他想造在哪里，再点“同意”或“不同意”。\n也可以跟他说“同意”或“不同意”。",
+                (_, __) => "点一下，看看她想造在哪里，再点“同意”或“不同意”。\n也可以跟她说“同意”或“不同意”。",
                 expires: false, custom_click_callback: _ => LookAt(dupe));
             notifier.Add(notification);
         }

@@ -12,6 +12,9 @@ namespace AIDupe
     {
         private const string Swimming = "GrantSkill_Swimming";
 
+        /// <summary>原版的性别编号。她固定是女，不跟着借来的脸走。</summary>
+        internal const string Gender = "FEMALE";
+
         internal AiCharacter Character { get; }
 
         private AIDupeStats(AiCharacter character, Personality personality) : base(personality)
@@ -48,7 +51,7 @@ namespace AIDupe
             Personality hair = Pick(all);
             Personality clothes = Pick(all);
 
-            return new Personality(face.nameStringKey, ModSettings.Current.DupeName, face.genderStringKey, face.personalityType,
+            return new Personality(face.nameStringKey, ModSettings.Current.DupeName, Gender, face.personalityType,
                 face.stresstrait, face.joyTrait, face.stickerType, face.congenitaltrait,
                 face.headShape, face.mouth, face.neck, face.eyes, hair.hair,
                 clothes.body, clothes.belt, clothes.cuff, clothes.foot, clothes.hand, clothes.pelvis, clothes.leg,

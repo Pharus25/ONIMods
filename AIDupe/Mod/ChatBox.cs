@@ -128,7 +128,7 @@ namespace AIDupe
 
         /// <summary>他在等答复时，告诉玩家怎么回答才算数。</summary>
         private static string HelpNow => AIDupeController.Instance?.Asking is string asking
-            ? "他想" + asking + "：发送“" + AIDupeController.Yes + "”或“" + AIDupeController.No + "”就算答复。" + Help : Help;
+            ? "她想" + asking + "：发送“" + AIDupeController.Yes + "”或“" + AIDupeController.No + "”就算答复。" + Help : Help;
 
         private string Prompt => "对" + dupeName + "说：";
 
