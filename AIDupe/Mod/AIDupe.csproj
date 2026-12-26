@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>AIDupe</AssemblyName>
+    <RootNamespace>AIDupe</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- 游戏不在默认位置时：dotnet build -p:ONIManagedDir="...\OxygenNotIncluded_Data\Managed" -->
+    <ONIManagedDir Condition="'$(ONIManagedDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\SteamLibrary\steamapps\common\OxygenNotIncluded\OxygenNotIncluded_Data\Managed</ONIManagedDir>
+    <ModInstallDir Condition="'$(ModInstallDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.MyDocuments))\Klei\OxygenNotIncluded\mods\Dev\AIDupe</ModInstallDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony" HintPath="$(ONIManagedDir)\0Harmony.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(ONIManagedDir)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="Assembly-CSharp-firstpass" HintPath="$(ONIManagedDir)\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(ONIManagedDir)\Newtonsoft.Json.dll" Private="false" />
+    <!-- 游戏里的配置界面。4.8.1 用下拉选项会出错（游戏换了文字组件），别的都正常 -->
+    <Reference Include="PLib" HintPath="lib\PLib.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(ONIManagedDir)\Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(ONIManagedDir)\UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ONIManagedDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(ONIManagedDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(ONIManagedDir)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(ONIManagedDir)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(ONIManagedDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- 安装到游戏的 Dev 模组目录：dotnet build -c Release -p:Deploy=true -->
+  <Target Name="DeployMod" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
+    <ItemGroup>
+      <ModFile Include="$(TargetPath);$(MSBuildThisFileDirectory)lib\PLib.dll;$(MSBuildThisFileDirectory)Mod Configs\*.yaml" />
+      <!-- 由 art/tools/pack.py 生成 -->
+      <AnimFile Include="$(MSBuildThisFileDirectory)anim\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ModFile)" DestinationFolder="$(ModInstallDir)" />
+    <Copy SourceFiles="@(AnimFile)" DestinationFolder="$(ModInstallDir)\anim\%(RecursiveDir)" />
+    <Message Importance="high" Text="AIDupe 已安装到 $(ModInstallDir)" />
+  </Target>
+</Project>
