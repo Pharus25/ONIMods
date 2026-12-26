@@ -225,6 +225,10 @@ namespace AiDupeShot
                 case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
                 case "own": yield return Own(); break;  // own：她自己找活、接连做、被取消、改主意、关掉开关、收野生作物、收拾地上的东西
                 case "explore": yield return Explore(); break;  // explore：她没活时出门探索、自己闲得出门、被活和休息打断、不去危险的地方、关掉开关
+                case "places": yield return Places(); break;  // places：去过的地方记得住，离开后变了不知道，再去看到才更新，几天内不重复去
+                case "remembers":  // remembers 文字 yes|no：她现在记得的地方里有没有这个词，配合 save、load 用
+                    string known = PlacesText(); Say((known.Contains(s[1]) == (s[2] == "yes") ? "  成功 " : "FAIL ") + "去过的地方：" + known); break;
+                case "forget": Forget(Explorer()); AccessTools.Method(PlacesOf(Explorer()).GetType(), "Save").Invoke(PlacesOf(Explorer()), null); break;  // forget：忘掉去过的地方
                 case "suits": yield return Suits(); break;  // suits：有可用的太空服时穿上去更危险的地方，没有就只去安全的；太热不去，氧气不多就回来，叫停后会还掉
                 case "builds": yield return Builds(); break;  // builds：她自己造梯子、灯、床、餐桌、装饰，被取消，不重复造
                 case "order": yield return Pending(s.Length > 1 ? s[1] : "挖"); break;  // order [造|问]：自己下一张单（造是同意以后的蓝图，问是还没答复）但不去做，再关掉开关，接着用 save、load
@@ -436,6 +440,48 @@ namespace AiDupeShot
             return true;
         }
 
+        static object Explorer() { var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); return AccessTools.Field(type, "explorer").GetValue(AccessTools.Property(type, "Instance").GetValue(null)); }
+        static object PlacesOf(object explorer) => AccessTools.Field(explorer.GetType(), "places").GetValue(explorer);
+        static System.Collections.IList PlaceList(object explorer) => (System.Collections.IList)AccessTools.Field(PlacesOf(explorer).GetType(), "places").GetValue(PlacesOf(explorer));
+        static void Forget(object explorer) { PlaceList(explorer).Clear(); ((List<int>)AccessTools.Field(explorer.GetType(), "unreached").GetValue(explorer)).Clear(); }
+        static string PlacesText() => ((Newtonsoft.Json.Linq.JArray)AccessTools.Method(Explorer().GetType(), "DescribePlaces").Invoke(Explorer(), null)).ToString(Newtonsoft.Json.Formatting.None);
+
+        /// <summary>走廊尽头有黑钨矿。她去看过以后把它换成砂岩、造一个存放柜，看她什么时候才知道。</summary>
+        IEnumerator Places()
+        {
+            const int far = 20, ore = 17;
+            object explorer = Explorer(); var driver = d.GetComponent<ChoreDriver>(); var hub = Type.GetType("AiDupe.EventHub, AiDupe");
+            object trip() => AccessTools.Field(explorer.GetType(), "trip").GetValue(explorer); int x(int cell) => Grid.CellToXY(cell).x - Grid.CellToXY(home).x;
+            string last(string kind) => ((List<Newtonsoft.Json.Linq.JObject>)AccessTools.Field(hub, "Events").GetValue(null)).Where(e => (string)e["type"] == kind).Select(e => (string)e["text"]).LastOrDefault();
+            void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what); IEnumerator until(Func<bool> ok, float max) { for (float a = Now; Now - a < max && !ok();) { Comfort(d, true); yield return null; } }
+            void stand(int i) { d.GetComponent<Navigator>().Stop(); d.transform.SetPosition(Grid.CellToPosCBC(Grid.OffsetCell(home, i, 0), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); }
+            var plan = d.GetComponent<Schedulable>().GetSchedule(); for (int i = 0; i < plan.GetBlocks().Count; i++) plan.SetBlockGroup(i, Db.Get().ScheduleGroups.Worktime);
+            string rare = Perceived(SimHashes.Wolframite);
+
+            if (!Strip(-9, far + 4)) yield break;
+            yield return Wait(.5f); for (int i = 0; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); Fill(Grid.OffsetCell(home, ore, 3), SimHashes.Wolframite, 1000f);
+            yield return Wait(1f); SpeedControlScreen.Instance.SetSpeed(2); stand(0); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(.5f); stand(0);
+            yield return until(() => nav.GetNavigationCost(home) >= 0 && driver.GetCurrentChore()?.choreType.Id == "IdleChore", 15f); yield return Wait(1f); stand(0); yield return Wait(1f);
+
+            Comfort(d, true); yield return null;
+            Forget(explorer); bool left = (bool)AccessTools.Method(explorer.GetType(), "Go").Invoke(explorer, new object[] { true }); check("出门", left); if (!left) yield break;
+            yield return until(() => trip() == null, 40f); Say("  " + last("explored")); Say("  " + PlacesText());
+            check("记住了去过的地方和那里的黑钨矿", PlaceList(explorer).Count >= 1 && PlacesText().Contains(rare)); check("说得出去了哪里", last("explored")?.Contains("你去了") == true);
+            object place = PlaceList(explorer).Cast<object>().First(q => ((List<string>)AccessTools.Field(q.GetType(), "Things").GetValue(q)).Contains(rare)); int many = PlaceList(explorer).Count; int spot() => x((int)AccessTools.Field(place.GetType(), "Cell").GetValue(place)); int there = spot(); int spotOf(object q) => x((int)AccessTools.Field(q.GetType(), "Cell").GetValue(q)); void set(string f, object v) => AccessTools.Field(place.GetType(), f).SetValue(place, v);
+
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); stand(0); Hold = d.gameObject; yield return Wait(.5f);
+            Fill(Grid.OffsetCell(home, ore, 3), SimHashes.SandStone, 1000f); var def = Assets.GetBuildingDef("SuitLocker"); def.Build(Grid.OffsetCell(home, ore, 0), Orientation.Neutral, null, def.DefaultElements(), 293f, false); yield return Wait(2.5f);
+            check($"她在 {x(Grid.PosToCell(d))}，那里（{there}）变了，她还不知道", PlacesText().Contains(rare) && last("revisited") == null);
+            set("SeenAt", float.NegativeInfinity); set("Day", (int)AccessTools.Field(place.GetType(), "Day").GetValue(place) - 1); Hold = null; stand(there - 4); Hold = d.gameObject; yield return Wait(2.5f);
+            string news = last("revisited"); Say("  " + news); Say("  " + PlacesText()); check("再走到附近就更新了", !PlacesText().Contains(rare) && PlacesText().Contains(Perceived(def)));
+            check("说得出少了和多了什么", news != null && news.Contains("不见了：" + rare) && news.Contains("多了：" + Perceived(def))); check("更新的是原来那条，没有多出来", PlaceList(explorer).Count == many);
+
+            Hold = null; stand(0); Hold = d.gameObject; yield return Wait(1.5f); int find() { int c = (int)AccessTools.Method(explorer.GetType(), "FindSpot").Invoke(explorer, new object[] { home }); return c == Grid.InvalidCell ? 0 : x(c); }
+            place = PlaceList(explorer).Cast<object>().First(q => spotOf(q) == there); int soon = find(); set("Day", GameClock.Instance.GetCycle() + 1 - 3); int later = find(); check($"刚去过不再专程去（{soon}），过了 3 天可以再去（{later}）", soon == 0 && later >= 12); set("Day", GameClock.Instance.GetCycle() + 1);
+        }
+
+        static string Perceived(BuildingDef def) => System.Text.RegularExpressions.Regex.Replace(def.Name, "<[^>]*>", "");
+
         /// <summary>左边是凉快的氧气，右边过了太空服检查站是很热的二氧化碳。</summary>
         IEnumerator Suits()
         {
@@ -443,7 +489,7 @@ namespace AiDupeShot
             var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>(); var hub = Type.GetType("AiDupe.EventHub, AiDupe");
             object explorer = AccessTools.Field(type, "explorer").GetValue(body); object trip() => AccessTools.Field(explorer.GetType(), "trip").GetValue(explorer);
             int spot() { fresh(); int c = (int)AccessTools.Method(explorer.GetType(), "FindSpot").Invoke(explorer, new object[] { home }); return c == Grid.InvalidCell ? 0 : Grid.CellToXY(c).x - Grid.CellToXY(home).x; }
-            void fresh() { AccessTools.Field(explorer.GetType(), "nextTime").SetValue(explorer, 0f); AccessTools.Field(explorer.GetType(), "trips").SetValue(explorer, 0); ((List<int>)AccessTools.Field(explorer.GetType(), "visited").GetValue(explorer)).Clear(); }
+            void fresh() { AccessTools.Field(explorer.GetType(), "nextTime").SetValue(explorer, 0f); AccessTools.Field(explorer.GetType(), "trips").SetValue(explorer, 0); Forget(explorer); }
             bool go(bool one = true) { fresh(); Comfort(d, true); AccessTools.Field(explorer.GetType(), "planned").SetValue(explorer, Grid.InvalidCell); bool ok = (bool)AccessTools.Method(explorer.GetType(), "Go").Invoke(explorer, new object[] { true }); if (ok && one) AccessTools.Field(trip().GetType(), "startedAt").SetValue(trip(), GameClock.Instance.GetTime() - 300f); Say("  要去 " + (ok ? Grid.CellToXY((int)AccessTools.Property(trip().GetType(), "Target").GetValue(trip())).x - Grid.CellToXY(home).x : 0));
                 if (!ok) Say($"  没出门：她在 {x()}，穿着 {worn()}，有衣服 {Grid.HasSuit(Grid.OffsetCell(home, gate, 0), d.GetComponent<KPrefabID>().InstanceID)}，正在 {driver.GetCurrentChore()?.choreType.Id}，时间合适 {AccessTools.Method(explorer.GetType(), "SafeTime").Invoke(explorer, null)}，身体舒服 {AccessTools.Method(explorer.GetType(), "FeelsGood").Invoke(explorer, null)}；" + string.Join("，", new[] { 9, 12, 14, 16, 17 }.Select(i => { int c = Grid.OffsetCell(home, i, 0); return $"{i} 格 {nav.GetNavigationCost(c)}/{Grid.Temperature[c] - 273:0} 度/{Grid.IsVisible(c)}/{(int)SafeCellQuery.GetFlags(c, d.GetComponent<MinionBrain>())}/{AccessTools.Method(explorer.GetType(), "IsSafeTrip").Invoke(explorer, new object[] { Grid.PosToCell(d), c, home })}"; })));
                 if (!ok) Say("  路上没穿不能待：" + string.Join("，", Enumerable.Range(-6, 24).Select(i => (i, c: Grid.OffsetCell(home, i, 0))).Where(q => !(bool)AccessTools.Method(explorer.GetType(), "IsHealthy").Invoke(null, new object[] { q.c, PathFinder.PotentialPath.Flags.None, false })).Select(q => $"{q.i}:{Grid.Temperature[q.c] - 273:0}度"))
@@ -499,7 +545,7 @@ namespace AiDupeShot
             int offer() => ((IEnumerable<Newtonsoft.Json.Linq.JToken>)((Newtonsoft.Json.Linq.JObject)AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }))["options"]).Where(o => (string)o["what"] == "出门探索").Select(o => (int)o["id"]).FirstOrDefault();
             void choose(int id) => AccessTools.Method(type, "Choose").Invoke(body, new object[] { id, false });
             void rest(int s) => AccessTools.Method(type, "Rest").Invoke(body, new object[] { s });
-            void fresh() { AccessTools.Field(explorer().GetType(), "nextTime").SetValue(explorer(), 0f); AccessTools.Field(explorer().GetType(), "nextTry").SetValue(explorer(), 0f); AccessTools.Field(explorer().GetType(), "trips").SetValue(explorer(), 0); ((List<int>)AccessTools.Field(explorer().GetType(), "visited").GetValue(explorer())).Clear(); }
+            void fresh() { AccessTools.Field(explorer().GetType(), "nextTime").SetValue(explorer(), 0f); AccessTools.Field(explorer().GetType(), "nextTry").SetValue(explorer(), 0f); AccessTools.Field(explorer().GetType(), "trips").SetValue(explorer(), 0); Forget(explorer()); }
             List<Newtonsoft.Json.Linq.JObject> events() => (List<Newtonsoft.Json.Linq.JObject>)AccessTools.Field(hub, "Events").GetValue(null);
             string last(string kind) => events().Where(e => (string)e["type"] == kind).Select(e => (string)e["text"]).LastOrDefault();
             void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what);

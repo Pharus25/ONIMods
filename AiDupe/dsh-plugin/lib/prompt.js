@@ -79,11 +79,21 @@ export function characterPrompt(names) {
   ].filter(Boolean).join('\n')
 }
 
+const MAX_PLACES = 12
+
+/** 他去过的地方，最近看到的在前。写的是那天看到的样子，别处变了他不知道。 */
+function describePlaces(places, today) {
+  if (!places?.length) return ''
+  const lines = places.slice(0, MAX_PLACES).map(p => `${p.day === today ? '今天' : `第 ${p.day} 天`}，${p.where}：${p.what}`)
+  return `【你去过的地方】（是最后一次看到时的样子，现在可能变了，再去看到才知道）\n${list(lines)}`
+}
+
 /**
  * 每次唤醒时发给模型的完整内容。introduce 表示这是新会话的第一次，要说明他是谁、记得什么。
  * 记忆只在这时发：会话里新记的事已经留在对话中，每次都发只会让会话越来越长。
+ * 去过的地方会变，所以玩家跟他说话（heardPlayer）时也发最新的，他才答得上来。
  */
-export function wakePrompt({ state, events, memory, introduce, canSwitch, moved }) {
+export function wakePrompt({ state, events, memory, introduce, canSwitch, moved, heardPlayer }) {
   const { self } = state
   const parts = []
   if (introduce) {
@@ -98,6 +108,8 @@ export function wakePrompt({ state, events, memory, introduce, canSwitch, moved 
   } else {
     parts.push(`【你是谁】${self.name}`)
   }
+  const places = introduce || heardPlayer ? describePlaces(state.places, state.time.cycle) : ''
+  if (places) parts.push(places)
   if (memory.goal) parts.push(`【你的目标】${memory.goal}`)
   parts.push(`【刚刚】\n${list(events.map(e => e.text))}`)
   parts.push(describeState(state, { canSwitch, moved }))

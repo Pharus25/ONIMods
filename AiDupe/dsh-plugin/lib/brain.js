@@ -206,7 +206,7 @@ export class Brain {
     if (session && session.turns < this.config.sessionTurns) {
       try {
         const moved = hasMoved(session.at, state.at)
-        await this.#prompt(session.id, { state, events, memory, introduce: false, canSwitch: this.canSwitch, moved })
+        await this.#prompt(session.id, { state, events, memory, introduce: false, canSwitch: this.canSwitch, moved, heardPlayer: this.heardPlayer })
         // at 是上次说他换了地方时的位置。没走远就不更新，这样每次只挪一点，加起来走远了也能发现。
         memory.setSession({ ...session, turns: session.turns + 1, at: moved ? state.at : session.at ?? state.at })
         return

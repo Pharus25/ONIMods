@@ -119,7 +119,7 @@ namespace AiDupe
             consumer = identity.GetComponent<ChoreConsumer>();
             driver = identity.GetComponent<ChoreDriver>();
             ideas = new AiIdeas(identity, consumer);
-            explorer = new AiExplorer(identity);
+            explorer = new AiExplorer(identity, id);
             Order.RemoveLeftovers();
             intent = null;
             CloseRequest();
@@ -186,6 +186,7 @@ namespace AiDupe
             state["key"] = id;
             state["intent"] = Resting ? "歇一会儿" : intent?.Label;
             state["asking"] = Asking;
+            state["places"] = explorer.DescribePlaces();
             return state;
         }
 

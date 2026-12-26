@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Suit = PathFinder.PotentialPath.Flags;
 
@@ -22,7 +23,7 @@ namespace AiDupe
         private const int HoursToGo = 7, HoursToReturn = 4; // 离睡觉至少还有这么多格日程才出门、才接着逛，一格是 25 秒。走得远时还要更早
         private const float SecondsPerStep = 1.5f, SecondsPerStepInSuit = 3f; // 走一格大约几秒，往慢里算
         private const int MaxTries = 8;          // 每次最多细看几个地方，找路比较慢
-        private const int Remember = 20;         // 记得最近去过的几处，不老去同一个地方
+        private const int Remember = 20;         // 记得最近没走到的几处，不一直试同一个地方
         private const int LongestHeldBreath = 8; // 路上最多连着几格不能呼吸
         private const int MaxGerms = 500;
         private const float MaxRadiation = 100f, MaxRadiationInLead = 290f; // 铅服能挡掉三分之二
@@ -42,16 +43,18 @@ namespace AiDupe
 
         private readonly MinionIdentity dupe;
         private readonly Navigator navigator;
-        private readonly List<int> visited = new List<int>();
+        private readonly AiPlaces places;
+        private readonly List<int> unreached = new List<int>();
         private readonly int offerId = Chore.GetNextChoreID();
         private int planned = Grid.InvalidCell;
         private Trip trip;
         private float nextTime, nextTry;
         private int cycle = -1, trips;
 
-        internal AiExplorer(MinionIdentity dupe)
+        internal AiExplorer(MinionIdentity dupe, string id)
         {
             this.dupe = dupe;
+            places = new AiPlaces(id);
             navigator = dupe.GetComponent<Navigator>();
         }
 
@@ -84,6 +87,7 @@ namespace AiDupe
         /// <summary>每秒一次。idleFor 是已经闲了多久（游戏秒），在歇着或有打算时是 0。</summary>
         internal void Tick(float idleFor, bool free)
         {
+            LookAtPlaces();
             if (trip != null)
             {
                 trip.LookAround();
@@ -95,6 +99,19 @@ namespace AiDupe
             if (Begin(FindSpot(Grid.PosToCell(dupe.gameObject)), true))
                 EventHub.Publish("bored", "你在家闲得无聊，自己出门探索去了。");
         }
+
+        /// <summary>走到以前去过的地方附近时更新记忆，不管是去干活还是探索。</summary>
+        private void LookAtPlaces()
+        {
+            int here = Grid.PosToCell(dupe.gameObject);
+            if (!Grid.IsValidCell(here)) return;
+            string news = places.Look(here, Worn != Suit.None);
+            if (news == null) return;
+            if (trip != null) trip.Hear(news); // 回来再一起说
+            else EventHub.Publish("revisited", news);
+        }
+
+        internal JArray DescribePlaces() => places.Describe();
 
         private bool CanGo()
         {
@@ -167,9 +184,9 @@ namespace AiDupe
                 if (cost < 0 || cost > MaxCost) continue;
                 suitReady |= Grid.HasSuitMarker[cell] && Grid.HasSuit(cell, me);
                 if (!Grid.IsVisible(cell) || !navigator.NavGrid.NavTable.IsValid(cell, NavType.Floor)) continue;
-                if (IsNear(cell, here) || visited.Any(v => IsNear(cell, v)) || !IsHealthy(cell, AnySuit)) continue;
+                if (IsNear(cell, here) || places.IsFresh(cell) || unreached.Any(v => IsNear(cell, v)) || !IsHealthy(cell, AnySuit)) continue;
                 bool wild = !Grid.Foundation[Grid.CellBelow(cell)] && !AiIdeas.HasThing(cell);
-                spots.Add((cell, 100f * Fog(cell) + (wild ? 15f : 0f) + UnityEngine.Random.Range(0f, 25f) - cost / 40f, IsHealthy(cell, Suit.None)));
+                spots.Add((cell, 100f * Fog(cell) + (wild ? 15f : 0f) + UnityEngine.Random.Range(0f, 25f) + places.Curiosity(cell) - cost / 40f, IsHealthy(cell, Suit.None)));
             }
 
             MinionBrain brain = dupe.GetComponent<MinionBrain>();
@@ -188,11 +205,7 @@ namespace AiDupe
             return Grid.InvalidCell;
         }
 
-        private static bool IsNear(int a, int b)
-        {
-            Vector2I p = Grid.CellToXY(a), q = Grid.CellToXY(b);
-            return Grid.WorldIdx[a] == Grid.WorldIdx[b] && Math.Max(Math.Abs(p.x - q.x), Math.Abs(p.y - q.y)) < FarEnough;
-        }
+        private static bool IsNear(int a, int b) => AiPlaces.IsNear(a, b, FarEnough);
 
         /// <summary>站在这里，周围有多少是还没探明的，0 到 1。</summary>
         private static float Fog(int cell) => Around.Count(o =>
@@ -287,10 +300,12 @@ namespace AiDupe
         /// <summary>去做别的了，或者不让去了。</summary>
         internal void Stop() => trip?.Cancel();
 
-        internal void Remembered(int cell)
+        internal void Arrived(int cell) => places.Arrive(cell, Worn != Suit.None);
+
+        internal void Unreached(int cell)
         {
-            visited.Add(cell);
-            if (visited.Count > Remember) visited.RemoveAt(0);
+            unreached.Add(cell);
+            if (unreached.Count > Remember) unreached.RemoveAt(0);
         }
 
         /// <summary>这一趟结束了。started 是真的动身了，没动身不算一次。report 是告诉大脑的话，没什么可说时是 null。</summary>
@@ -320,6 +335,8 @@ namespace AiDupe
         private readonly float startedAt = GameClock.Instance.GetTime();
         private readonly byte[] knownBefore = (byte[])Grid.Visible.Clone(); // 出门前已经探明的地方
         private readonly HashSet<string> found = new HashSet<string>(), seen = new HashSet<string>(); // 第一次看到的，和早就知道的
+        private readonly List<string> went = new List<string>(); // 去了哪几处
+        private string news;
         private int stops;
         private bool started, newLand, cancelled, over, woreSuit;
 
@@ -357,14 +374,23 @@ namespace AiDupe
         internal void Arrive()
         {
             stops++;
-            explorer.Remembered(Grid.PosToCell(dupe.gameObject));
+            int here = Grid.PosToCell(dupe.gameObject);
+            if (Grid.IsValidCell(here))
+            {
+                explorer.Arrived(here);
+                string where = AiPlaces.Where(here);
+                if (!went.Contains(where)) went.Add(where);
+            }
             LookAround();
         }
 
-        /// <summary>还想去下一处就返回 true。走不到的也算去过，不会一直试同一个地方。</summary>
+        /// <summary>路上发现以前去过的地方变了。</summary>
+        internal void Hear(string change) => news += change;
+
+        /// <summary>还想去下一处就返回 true。走不到的先记下，不会一直试同一个地方。</summary>
         internal bool HasNext(bool arrived)
         {
-            if (!arrived) explorer.Remembered(Target);
+            if (!arrived) explorer.Unreached(Target);
             if (!arrived || MustTurnBack || stops >= MaxStops || GameClock.Instance.GetTime() - startedAt > TimeLimit) return false;
             Target = explorer.FindSpot(Home);
             return Target != Grid.InvalidCell;
@@ -409,13 +435,15 @@ namespace AiDupe
             if (over) return;
             over = true;
             if (GameClock.Instance == null) return; // 正在退出殖民地
-            explorer.Ended(started, cancelled || stops == 0 && !newLand ? null : Report(finished));
+            string report = cancelled || stops == 0 && !newLand ? null : Report(finished);
+            explorer.Ended(started, news == null ? report : report + news);
         }
 
         private string Report(bool finished)
         {
             string text = finished ? (bored ? "你闲着没事，出门探索了一趟，刚回来。" : "你出门探索了一趟，刚回来。") : "你出门探索，逛到一半有别的事，就不逛了。";
-            if (woreSuit) text += "你穿着太空服，去了平时去不了的地方。";
+            if (went.Count > 0) text += "你去了" + string.Join("，还有", went) + "。";
+            if (woreSuit) text += "路上穿了太空服，到了平时到不了的地方。";
             text += newLand ? "你看到了一片以前没探明的地方" : "这次去的都是早就探明的地方";
             if (newLand && found.Count > 0) text += "，第一次看到那里有：" + Names(found);
             else if (seen.Count > 0) text += "，路上看到了：" + Names(seen);

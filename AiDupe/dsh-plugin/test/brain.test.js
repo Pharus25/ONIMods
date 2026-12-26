@@ -20,6 +20,7 @@ const STATE = {
   people: [{ name: 'Max', where: '右3格', doing: '挖掘（砂岩）' }],
   buildings: ['餐桌'], moreBuildings: false,
   options: [{ id: 7, what: '挖掘（砂岩）', where: '右4格' }],
+  places: [{ day: 12, where: '打印舱右边约 40 格', what: '有铜矿' }, { day: 9, where: '打印舱左边约 20 格', what: '没什么特别的' }],
 }
 
 /** 模拟游戏里的 AiDupe 模组。 */
@@ -160,6 +161,19 @@ test('思考期间发生的事合并到下一次，并沿用同一个会话', as
   await until(() => sessions.prompts.length === 2, '第二次思考')
   assert.match(sessions.prompts[1].text, /- 甲\n- 乙/)
   assert.equal(sessions.created.length, 1)
+})
+
+test('去过的地方只在换新会话和玩家说话时告诉他，并写明是哪天看到的', async () => {
+  launch()
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  assert.match(sessions.prompts[0].text, /【你去过的地方】（是最后一次看到时的样子，现在可能变了/)
+  assert.match(sessions.prompts[0].text, /今天，打印舱右边约 40 格：有铜矿\n- 第 9 天，打印舱左边约 20 格：没什么特别的/)
+  game.publish('free', '你做完了：挖掘')
+  await until(() => sessions.prompts.length === 2, '普通的思考')
+  assert.doesNotMatch(sessions.prompts[1].text, /去过的地方/)
+  game.publish('player', '你对他说：“铜矿在哪”', true)
+  await until(() => sessions.prompts.length === 3, '回答玩家')
+  assert.match(sessions.prompts[2].text, /今天，打印舱右边约 40 格：有铜矿/)
 })
 
 test('普通事件遵守间隔，紧急事件提前', async () => {

@@ -16,6 +16,14 @@ MODS, PREFS, MOD, SAVE = KLEI / 'mods/mods.json', KLEI / 'kplayerprefs.yaml', KL
 LOG = Path.home() / 'AppData/LocalLow/Klei/Oxygen Not Included/Player.log'
 
 
+DUPES = Path.home() / '.ai-dupe/dupes'
+
+
+def memories(steps):
+    """她真实的记忆文件。去过的地方由模组写，每次都放回原样；记忆只在 offline 时放回，不然会丢掉 dsh 正常记下的。"""
+    return {p: p.read_bytes() for n in ['places.json'] + ['memory.json'] * ('offline' in steps) for p in DUPES.glob('*/' + n)}
+
+
 def running(): return 'OxygenNotIncluded.exe' in subprocess.run(['tasklist', '/fi', 'imagename eq OxygenNotIncluded.exe'], capture_output=True, text=True, errors='replace').stdout
 
 
@@ -27,6 +35,7 @@ def play(steps):
     if subprocess.run(['dotnet', 'build', str(HERE / 'game'), '-c', 'Release', '--nologo', '-v', 'q']).returncode: sys.exit(1)
     shutil.rmtree(SHOTS, ignore_errors=True); SHOTS.mkdir(parents=True); keep = {p: p.read_bytes() for p in (MODS, PREFS) if p.exists()}
     for p, b in keep.items(): (OUT / (p.name + '.bak')).write_bytes(b)  # 万一中途断电，可以从这里手动还原
+    mind, copies = memories(steps), set(DUPES.glob('*/saves/*'))
     game = None
     try:
         MOD.mkdir(); SAVE.mkdir(); shutil.copy(HERE / 'game/bin/Release/AiDupeShot.dll', MOD); shutil.copy(MOD.parent / 'AiDupe/mod_info.yaml', MOD)
@@ -40,7 +49,11 @@ def play(steps):
     finally:
         if game and game.poll() is None: game.kill(); game.wait(20)
         for p, b in keep.items(): p.write_bytes(b)
+        for p in memories(steps).keys() - mind.keys(): p.unlink()  # 测试里新写的
+        for p, b in mind.items(): p.write_bytes(b)
+        for p in set(DUPES.glob('*/saves/*')) - copies: p.unlink()  # 测试里存档留下的备份
         for p in (MOD, SAVE): shutil.rmtree(p, ignore_errors=True)
+    print('记忆已还原：', memories(steps) == mind and set(DUPES.glob('*/saves/*')) == copies)
     print('设置已还原：', all(p.read_bytes() == b for p, b in keep.items()) and not MOD.exists() and not SAVE.exists())
     for l in LOG.read_text('utf8', 'replace').splitlines():
         if re.search(r'\[Shot\]|动作准备好了|\[ERROR', l): print(re.sub(r'^.*?\[(INFO|WARNING|ERROR)\] ', '', l)[:180])
