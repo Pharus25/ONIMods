@@ -5,7 +5,7 @@ using UnityEngine;
 [SerializationConfig(MemberSerialization.OptIn)]
 public class Boiler : StateMachineComponent<Boiler.StatesInstance>
 {
-    private static readonly EventSystem.IntraObjectHandler<Boiler> OnStorageChangeDelegate = new EventSystem.IntraObjectHandler<Boiler>((component, data) => component.smi.RefreshContainerVisual());
+    private static readonly EventSystem.IntraObjectHandler<Boiler> OnStorageChangeDelegate = new EventSystem.IntraObjectHandler<Boiler>((component, data) => component.OnStorageChanged());
 
     protected override void OnSpawn()
     {
@@ -13,6 +13,45 @@ public class Boiler : StateMachineComponent<Boiler.StatesInstance>
         base.smi.StartSM();
         base.smi.RefreshContainerVisual();
         base.Subscribe<Boiler>((int)GameHashes.OnStorageChange, OnStorageChangeDelegate);
+        this.UpdatePower();
+    }
+
+    private void OnStorageChanged()
+    {
+        base.smi.RefreshContainerVisual();
+        this.UpdatePower();
+    }
+
+    // Heating costs more power than a steam turbine gets back (about 4.05 W per °C for each kg/s), so the boiler is never free energy.
+    public void UpdatePower()
+    {
+        float watts = 0f;
+        bool hasLiquid = false;
+        foreach (ElementConverter converter in base.GetComponents<ElementConverter>())
+        {
+            ElementConverter.ConsumedElement input = converter.consumedElements[0];
+            float mass = 0f;
+            float heat = 0f;
+            foreach (GameObject item in this.storage.items)
+            {
+                PrimaryElement liquid = item == null || !item.HasTag(input.Tag) ? null : item.GetComponent<PrimaryElement>();
+                if (liquid != null)
+                {
+                    mass += liquid.Mass;
+                    heat += liquid.Mass * liquid.Temperature;
+                }
+            }
+            if (mass > 0f)
+            {
+                hasLiquid = true;
+                watts += WattsPerDegree * input.MassConsumptionRate * Mathf.Max(0f, converter.outputElements[0].minOutputTemperature - heat / mass);
+            }
+        }
+        // The tank runs dry between batches when the pipe is slow. Keep the last value then, so the displayed load does not jump.
+        if (hasLiquid)
+        {
+            this.energyConsumer.BaseWattageRating = Mathf.Max(this.building.Def.EnergyConsumptionWhenActive, watts);
+        }
     }
 
     private bool CheckCanConvert()
@@ -33,6 +72,18 @@ public class Boiler : StateMachineComponent<Boiler.StatesInstance>
 
     [MyCmpGet]
     private Operational operational;
+
+    [MyCmpReq]
+    private Storage storage;
+
+    [MyCmpReq]
+    private EnergyConsumer energyConsumer;
+
+    [MyCmpReq]
+    private Building building;
+
+    // Watts for each °C of heating, for each kg/s of liquid.
+    private const float WattsPerDegree = 6f;
 
     private ElementConverter[] converters;
 

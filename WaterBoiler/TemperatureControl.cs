@@ -8,6 +8,13 @@ namespace WaterBoiler
 {
     public class TemperatureControl : KMonoBehaviour, ISliderControl, IIntSliderControl
     {
+        protected override void OnSpawn()
+        {
+            base.OnSpawn();
+            // The converters start at their default temperature after loading, so apply the saved setting again.
+            UpdateTemperature();
+        }
+
         public string SliderTitleKey
         {
             get
@@ -67,6 +74,7 @@ namespace WaterBoiler
             for (int i = 0; i < elementConverter.Length; i++) { 
                 elementConverter[i].outputElements[0].minOutputTemperature = this.temperature;
             } 
+            gameObject.GetComponent<Boiler>().UpdatePower();
         }
 
         public void setTemperature(float temperature)

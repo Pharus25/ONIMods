@@ -20,7 +20,7 @@ msgstr "温度调节"
 #. WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.SLIDERTOOLTIP
 msgctxt "WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.SLIDERTOOLTIP"
 msgid ""
-msgstr "单位：°C"
+msgstr "单位：°C\n蒸汽越热越耗电"
 
 #. WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.DESC
 msgctxt "WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.DESC"
@@ -35,4 +35,4 @@ msgstr "<link=\"WATERBOILER\">沸水器</link>"
 #. WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.EFFECT
 msgctxt "WaterBoiler.STRINGS.BUILDINGS.PREFABS.WATERBOILER.EFFECT"
 msgid ""
-msgstr "将<link=\"WATER\">水</link>转化为<link=\"STEAM\">蒸汽</link>"
+msgstr "将<link=\"WATER\">水</link>转化为<link=\"STEAM\">蒸汽</link>。\n\n水温升得越多，<link=\"POWER\">耗电</link>越多：每升高 1°C 耗电 6 W，最低 200 W。"
