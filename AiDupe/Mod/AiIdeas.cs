@@ -8,7 +8,7 @@ namespace AiDupe
     /// <summary>他自己看到、没人标记、但可以去做的一件事。</summary>
     internal sealed class Idea
     {
-        internal enum Kinds { Dig, Harvest, Sweep, Build }
+        internal enum Kinds { Dig, Harvest, Sweep, Build, Explore }
 
         internal Kinds Kind;
         internal int Id;             // 和任务编号一起分配，不会重复
@@ -20,7 +20,7 @@ namespace AiDupe
         internal int Goal = Grid.InvalidCell; // 接梯子是想上到哪里
         internal int Cost;           // 走过去要多远
 
-        internal string Label => (Kind == Kinds.Dig ? "挖" : Kind == Kinds.Harvest ? "收野生的" : Kind == Kinds.Sweep ? "收拾地上的" : "造") + Name;
+        internal string Label => (Kind == Kinds.Dig ? "挖" : Kind == Kinds.Harvest ? "收野生的" : Kind == Kinds.Sweep ? "收拾地上的" : Kind == Kinds.Explore ? "出门" : "造") + Name;
 
         /// <summary>认出是不是同一处。建造只看造什么：换个位置还是同一个想法，被取消了当天也不再提。</summary>
         internal string Key => Def != null ? Kind + ":" + Def.PrefabID : Kind + ":" + (Target == null ? Cell : Target.GetComponent<KPrefabID>().InstanceID);

@@ -45,6 +45,7 @@ namespace AiDupe
 
         internal AiSocial Social { get; private set; }
         private AiIdeas ideas;
+        private AiExplorer explorer;
 
         private readonly VitalsWatcher vitals = new VitalsWatcher();
         private readonly IdleWatcher idle = new IdleWatcher();
@@ -81,6 +82,7 @@ namespace AiDupe
                 CheckRest();
                 vitals.Check(dupe);
                 idle.Check(!Resting && intent == null && IsIdle(driver.GetCurrentChore()));
+                explorer.Tick(idle.IdleFor, HasNothingToDo);
                 Social.Tick();
             }
         }
@@ -117,6 +119,7 @@ namespace AiDupe
             consumer = identity.GetComponent<ChoreConsumer>();
             driver = identity.GetComponent<ChoreDriver>();
             ideas = new AiIdeas(identity, consumer);
+            explorer = new AiExplorer(identity);
             Order.RemoveLeftovers();
             intent = null;
             CloseRequest();
@@ -133,6 +136,8 @@ namespace AiDupe
         {
             DropIntent();
             CloseRequest();
+            explorer?.Stop();
+            explorer = null;
             dupe = null;
             consumer = null;
             driver = null;
@@ -174,7 +179,10 @@ namespace AiDupe
         internal JObject Describe(bool canSwitch)
         {
             RequireDupe();
-            JObject state = Perception.Describe(dupe, character, consumer, driver, ideas.Offer(MayAskToBuild), canSwitch);
+            var offers = new List<Idea>(ideas.Offer(MayAskToBuild));
+            Idea outing = explorer.Offer(HasNothingToDo);
+            if (outing != null) offers.Add(outing);
+            JObject state = Perception.Describe(dupe, character, consumer, driver, offers, canSwitch);
             state["key"] = id;
             state["intent"] = Resting ? "歇一会儿" : intent?.Label;
             state["asking"] = Asking;
@@ -184,6 +192,7 @@ namespace AiDupe
         internal JObject Choose(int choreId, bool canSwitch)
         {
             RequireDupe();
+            if (explorer.IsOffer(choreId)) return Explore();
             Idea idea = ideas.Find(choreId);
             if (idea != null) return ChooseOwn(idea, canSwitch);
             foreach (Chore.Precondition.Context context in canSwitch ? Perception.AvailableToSwitch(consumer) : Perception.Available(consumer))
@@ -196,6 +205,7 @@ namespace AiDupe
                     return new JObject { ["chosen"] = intent.Label };
                 }
                 DropIntent();
+                explorer.Stop();
                 intent = new Intent
                 {
                     Chore = context.chore,
@@ -208,6 +218,26 @@ namespace AiDupe
             throw Unavailable();
         }
 
+        /// <summary>手上没事，也没有正经活等着他，这时才可以出门探索。</summary>
+        private bool HasNothingToDo
+        {
+            get
+            {
+                if (!IsIdle(driver.GetCurrentChore())) return false;
+                foreach (Chore.Precondition.Context context in Perception.Available(consumer))
+                    if (context.masterPriority.priority_class > PriorityScreen.PriorityClass.idle) return false;
+                return true;
+            }
+        }
+
+        private JObject Explore()
+        {
+            if (!explorer.Go(HasNothingToDo)) throw Unavailable();
+            DropIntent();
+            restUntil = 0f;
+            return new JObject { ["chosen"] = "出门探索" };
+        }
+
         /// <summary>做自己找的活：先替他标记好，之后和别的活一样去做。</summary>
         private JObject ChooseOwn(Idea idea, bool canSwitch)
         {
@@ -217,6 +247,7 @@ namespace AiDupe
             restUntil = 0f;
             Order order = Order.Place(idea, consumer, ideas.MaterialsFor(idea)) ?? throw Unavailable();
             ideas.CountPlaced(idea);
+            explorer.Stop();
             intent = new Intent { Order = order, Label = idea.Label, SetAt = GameClock.Instance.GetTime(), Switch = canSwitch };
             return new JObject { ["chosen"] = intent.Label };
         }
@@ -262,6 +293,7 @@ namespace AiDupe
                 return;
             }
             DropIntent();
+            explorer.Stop();
             restUntil = 0f;
             intent = new Intent { Order = order, Label = idea.Label, SetAt = GameClock.Instance.GetTime() };
             EventHub.Publish("build_approved", "照看殖民地的人同意你" + idea.Label + "了，蓝图已经放好，你这就去造。要是改去做别的，蓝图会收走，得重新问。", urgent: true);
@@ -305,6 +337,7 @@ namespace AiDupe
         {
             CloseRequest();
             if (intent?.Order != null) DropIntent();
+            explorer?.Stop();
         }
 
         /// <summary>放下手里的活歇一会儿。seconds 是游戏秒，0 是不歇了。</summary>
@@ -318,6 +351,7 @@ namespace AiDupe
             }
             seconds = Mathf.Clamp(seconds, MinRest, MaxRest);
             DropIntent();
+            explorer.Stop();
             restUntil = GameClock.Instance.GetTime() + seconds;
             PutDownWork();
             return new JObject { ["seconds"] = seconds };
@@ -536,7 +570,7 @@ namespace AiDupe
                 if (IsDoingIntent(current)) intent.Started = true;
                 CheckIntent();
             }
-            else if (!Resting && !IsIdle(ended) && !(ended is MeetChore))
+            else if (!Resting && !IsIdle(ended) && !(ended is MeetChore) && !(ended is ExploreChore))
             {
                 EventHub.Publish("free", "你刚刚停下手里的事：" + endedLabel);
             }
@@ -549,12 +583,15 @@ namespace AiDupe
         private const float Interval = 300f; // 半个周期（游戏秒）
         private const int Limit = 3;         // 每次闲下来最多提醒几次，做过别的事后重新算
 
-        private float since = -1f;
+        private float since = -1f, from = -1f;
         private int reminded;
+
+        /// <summary>已经闲了多久（游戏秒）。</summary>
+        internal float IdleFor => from < 0f ? 0f : GameClock.Instance.GetTime() - from;
 
         internal void Reset()
         {
-            since = -1f;
+            since = from = -1f;
             reminded = 0;
         }
 
@@ -566,7 +603,7 @@ namespace AiDupe
                 return;
             }
             float now = GameClock.Instance.GetTime();
-            if (since < 0f) since = now;
+            if (since < 0f) since = from = now;
             if (reminded >= Limit || now - since < Interval) return;
             since = now;
             reminded++;

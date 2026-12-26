@@ -194,6 +194,7 @@ namespace AiDupe
             {
                 // 强制任务由身体自己处理，不需要选择。
                 if (context.masterPriority.priority_class == PriorityScreen.PriorityClass.compulsory) continue;
+                if (context.chore is ExploreChore) continue; // 已经要出门了，不用再选
                 string label = Label(context.chore, dupe);
                 if (!seen.Add(label)) continue; // 相同的事只列最合适的一个
                 GameObject target = TargetOf(context.chore, dupe);
