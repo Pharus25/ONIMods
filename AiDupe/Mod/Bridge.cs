@@ -235,6 +235,7 @@ namespace AiDupe
                     int.TryParse(request.QueryString["wait"], out int wait);
                     JObject events = EventHub.WaitAfter(after, Math.Max(0, Math.Min(wait, MaxPollMs)));
                     events["wantsCharacter"] = AiCharacter.Wanted;
+                    events["settings"] = ModSettings.Current.ForBrain();
                     return events;
                 case "POST /character":
                     return AiCharacter.Prepare(ReadBody(request));

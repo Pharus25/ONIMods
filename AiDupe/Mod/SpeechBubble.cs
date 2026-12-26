@@ -7,7 +7,6 @@ namespace AiDupe
     /// <summary>跟在小人头顶的对话气泡，使用游戏状态气泡的图片。</summary>
     internal sealed class SpeechBubble : MonoBehaviour
     {
-        private const float Size = 0.75f; // 整个气泡相对游戏界面的大小，嫌大嫌小改这里
         private const float MaxTextWidth = 300f;
         private const float ImageScale = 3.2f; // 原图较大，按这个倍数缩小边框
         private static readonly Vector2 TailSize = new Vector2(23f, 25f);
@@ -48,7 +47,7 @@ namespace AiDupe
         private void Follow()
         {
             if (Camera.main == null) return;
-            if (gameCanvas != null) canvas.scaleFactor = gameCanvas.scaleFactor * Size; // 玩家随时可能改界面缩放或窗口大小
+            if (gameCanvas != null) canvas.scaleFactor = gameCanvas.scaleFactor * ModSettings.Current.BubbleSize / 100f; // 玩家随时可能改界面缩放或窗口大小
             panel.position = (Vector2)Camera.main.WorldToScreenPoint(speaker.position + Vector3.up * 2f)
                 + Vector2.up * (TailSize.y - TailOverlap) * canvas.scaleFactor;
         }

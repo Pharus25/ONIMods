@@ -6,10 +6,13 @@ using UnityEngine;
 
 namespace AiDupe
 {
-    /// <summary>AI 小人是谁：名字、简介和性格。由大脑提前写好一个，没有时用内置的。</summary>
+    /// <summary>
+    /// AI 小人是谁：简介和性格由大脑提前写好一个，没有时用内置的。
+    /// 游戏里的名字由玩家在模组配置里定，这里的名字只用来让大脑别写出重复的人。
+    /// </summary>
     internal sealed class AiCharacter
     {
-        private const int MaxName = 12;
+        internal const int MaxName = 12;
         private const int MaxAbout = 120;
         private const int MaxPersona = 500;
 
@@ -108,7 +111,7 @@ namespace AiDupe
         }
 
         /// <summary>去掉游戏会当成格式的标签和换行，并限制长度。</summary>
-        private static string Clean(string text, int max)
+        internal static string Clean(string text, int max)
         {
             text = Perception.Plain(text).Replace('\r', ' ').Replace('\n', ' ').Trim();
             return text.Length > max ? text.Substring(0, max) : text;

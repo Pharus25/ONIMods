@@ -8,7 +8,7 @@ import { characterPrompt, describeState, hasMoved, wakePrompt } from './prompt.j
 const DEFAULTS = {
   minIntervalSeconds: 30, // 两次思考至少间隔多久
   urgentIntervalSeconds: 5, // 窒息、受伤、被困等紧急情况的间隔
-  dailyLimit: 300, // 每天最多思考几次，控制费用
+  dailyLimit: 300, // 每天最多思考几次，控制费用。玩家在游戏的模组配置里定，随消息送来；这里的只在连着旧版模组时用
   sessionTurns: 40, // 一个会话思考多少次后换新会话，避免上下文越来越长
   thinkTimeoutSeconds: 180,
   retrySeconds: 5, // 游戏没开时多久重试一次
@@ -37,6 +37,7 @@ export class Brain {
     this.bridge = bridge
     this.sessions = sessions
     this.home = home
+    this.baseConfig = config
     this.config = withDefaults(config)
     this.log = log
     this.pending = []
@@ -73,6 +74,7 @@ export class Brain {
         const reply = await this.bridge.events(online ? after : -1, signal)
         if (!online) this.log('已连接游戏')
         online = true
+        if (reply.settings) this.config = withDefaults({ ...this.baseConfig, ...reply.settings })
         if (reply.wantsCharacter) void this.#writeCharacter()
         if (reply.epoch !== epoch) {
           // 刚连上，或游戏重启过：之前积压的事已经过时，从现在开始。

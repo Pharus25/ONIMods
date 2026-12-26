@@ -114,6 +114,8 @@ namespace AiDupe
         private void Bind(MinionIdentity identity)
         {
             dupe = identity;
+            string name = ModSettings.Current.DupeName;
+            if (identity.GetProperName() != name) identity.SetName(name); // 名字以模组配置为准
             id = AiMark.IdOf(identity);
             character = AiCharacter.Load(id);
             consumer = identity.GetComponent<ChoreConsumer>();

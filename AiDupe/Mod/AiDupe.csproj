@@ -17,6 +17,8 @@
     <Reference Include="Assembly-CSharp" HintPath="$(ONIManagedDir)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="Assembly-CSharp-firstpass" HintPath="$(ONIManagedDir)\Assembly-CSharp-firstpass.dll" Private="false" />
     <Reference Include="Newtonsoft.Json" HintPath="$(ONIManagedDir)\Newtonsoft.Json.dll" Private="false" />
+    <!-- 游戏里的配置界面。4.8.1 用下拉选项会出错（游戏换了文字组件），别的都正常 -->
+    <Reference Include="PLib" HintPath="lib\PLib.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(ONIManagedDir)\Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(ONIManagedDir)\UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(ONIManagedDir)\UnityEngine.CoreModule.dll" Private="false" />
@@ -29,7 +31,7 @@
   <!-- 安装到游戏的 Dev 模组目录：dotnet build -c Release -p:Deploy=true -->
   <Target Name="DeployMod" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
     <ItemGroup>
-      <ModFile Include="$(TargetPath);$(MSBuildThisFileDirectory)Mod Configs\*.yaml" />
+      <ModFile Include="$(TargetPath);$(MSBuildThisFileDirectory)lib\PLib.dll;$(MSBuildThisFileDirectory)Mod Configs\*.yaml" />
       <!-- 由 art/tools/pack.py 生成 -->
       <AnimFile Include="$(MSBuildThisFileDirectory)anim\**\*" />
     </ItemGroup>

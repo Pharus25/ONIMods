@@ -7,7 +7,7 @@ using ProcGen;
 
 namespace AiDupe
 {
-    /// <summary>即将来到殖民地的 AI 小人。特质和技能由原版随机，名字和长相是他自己的。</summary>
+    /// <summary>即将来到殖民地的 AI 小人。特质和技能由原版随机，名字由玩家定，长相是他自己的。</summary>
     internal sealed class AiDupeStats : MinionStartingStats
     {
         private const string Swimming = "GrantSkill_Swimming";
@@ -48,7 +48,7 @@ namespace AiDupe
             Personality hair = Pick(all);
             Personality clothes = Pick(all);
 
-            return new Personality(face.nameStringKey, character.Name, face.genderStringKey, face.personalityType,
+            return new Personality(face.nameStringKey, ModSettings.Current.DupeName, face.genderStringKey, face.personalityType,
                 face.stresstrait, face.joyTrait, face.stickerType, face.congenitaltrait,
                 face.headShape, face.mouth, face.neck, face.eyes, hair.hair,
                 clothes.body, clothes.belt, clothes.cuff, clothes.foot, clothes.hand, clothes.pelvis, clothes.leg,

@@ -1,5 +1,7 @@
 using HarmonyLib;
 using KMod;
+using PeterHan.PLib.Core;
+using PeterHan.PLib.Options;
 
 namespace AiDupe
 {
@@ -8,6 +10,9 @@ namespace AiDupe
         public override void OnLoad(Harmony harmony)
         {
             base.OnLoad(harmony);
+            PUtil.InitLibrary(false);
+            new POptions().RegisterOptions(this, typeof(ModSettings));
+            ModSettings.Load();
             BridgeServer.Start();
         }
     }

@@ -70,9 +70,53 @@ namespace AiDupeShot
             Application.runInBackground = true;
             Screen.SetResolution(1280, 800, false);
             yield return Wait(2);
+            string rename = cfg.FirstOrDefault(l => l.StartsWith("options "));
+            if (rename != null) yield return Guarded(Options(rename.Substring(8)));
             if (cfg.Contains("offline")) ((System.Net.HttpListener)AccessTools.Field(Type.GetType("AiDupe.BridgeServer, AiDupe"), "listener").GetValue(null)).Stop();
             Back();
             LoadScreen.DoLoad(cfg[0]);
+        }
+
+        /// <summary>出了错记下来，接着往下做。</summary>
+        static IEnumerator Guarded(IEnumerator e)
+        {
+            while (true)
+            {
+                try { if (!e.MoveNext()) yield break; }
+                catch (Exception x) { Say("FAIL " + x); yield break; }
+                yield return e.Current;
+            }
+        }
+
+        static object Settings => AccessTools.Property(Type.GetType("AiDupe.ModSettings, AiDupe"), "Current").GetValue(null);
+        static string DupeName => (string)AccessTools.Property(Settings.GetType(), "DupeName").GetValue(Settings);
+
+        /// <summary>和玩家一样，从模组列表点开“选项”，截图，改名字，点确定，看设置有没有生效、有没有告诉大脑。</summary>
+        IEnumerator Options(string name)
+        {
+            void check(string what, bool ok) => Say((ok ? "成功 " : "FAIL ") + what);
+            string words(Component c) => string.Join("|", c.GetComponentsInChildren<TMPro.TMP_Text>(true).Select(t => t.text));
+            check("默认名字是" + DupeName, DupeName == "大肥鱼");
+            var menu = Util.KInstantiateUI(ScreenPrefabs.Instance.modsMenu.gameObject, MainMenu.Instance.transform.parent.gameObject, true); yield return Wait(2f);
+            ScreenCapture.CaptureScreenshot($"{cfg[1]}/模组列表.png"); yield return Wait(.5f);
+            var row = menu.GetComponentsInChildren<HierarchyReferences>(true).FirstOrDefault(r => words(r).Contains("AI Dupe"));
+            Say("  这一行：" + (row == null ? "没找到" : words(row) + "；按钮 " + string.Join("、", row.GetComponentsInChildren<KButton>(true).Select(b => b.name))));
+            var open = row?.GetComponentsInChildren<KButton>(true).FirstOrDefault(b => b.name == "ModSettingsButton"); check("模组列表里有“选项”按钮", open != null); if (open == null) yield break;
+            var before = new HashSet<KButton>(FindObjectsOfType<KButton>()); var tips = new HashSet<ToolTip>(FindObjectsOfType<ToolTip>()); open.SignalClick(KKeyCode.Mouse0); yield return Wait(1.5f);
+            var fresh = FindObjectsOfType<KButton>().Where(b => !before.Contains(b)).ToList(); Say("  配置界面的按钮：" + string.Join("、", fresh.Select(b => b.name + "=" + words(b))));
+            var fields = FindObjectsOfType<TMPro.TMP_InputField>().Where(f => f.text == "大肥鱼").ToList(); check("名字输入框里是大肥鱼", fields.Count == 1); if (fields.Count != 1) yield break;
+            var scroll = fields[0].GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            foreach (var t in FindObjectsOfType<ToolTip>().Where(t => !tips.Contains(t))) Say($"  悬浮文字 {t.transform.parent.name}/{t.name}：“{(t.multiStringCount > 0 ? t.GetMultiString(0).Replace("\n", "|") : "")}”");
+            for (int i = 0; i <= 1; i++) { if (scroll != null) scroll.verticalNormalizedPosition = 1f - i; yield return Wait(.4f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/配置{i}.png"); yield return Wait(.3f); }
+            fields[0].text = name; fields[0].onEndEdit.Invoke(name); yield return Wait(.3f);
+            var ok1 = fresh.FirstOrDefault(b => b.name.ToLowerInvariant() == "ok"); check("有确定按钮", ok1 != null); if (ok1 == null) yield break;
+            ok1.SignalClick(KKeyCode.Mouse0); yield return Wait(1f);
+            check("点确定后马上生效：" + DupeName, DupeName == name);
+            string file = Path.Combine(KMod.Manager.GetDirectory(), "config/AiDupe/config.json"); check("存进了 " + file, File.Exists(file) && File.ReadAllText(file).Contains(name));
+            if (File.Exists(file)) Say("  " + File.ReadAllText(file).Replace("\r", "").Replace("\n", " "));
+            var link = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-dupe/connection.json")));
+            using (var web = new System.Net.WebClient { Encoding = System.Text.Encoding.UTF8 }) { web.Headers["X-AiDupe-Token"] = (string)link["token"]; string reply = web.DownloadString($"http://127.0.0.1:{link["port"]}/events?after=-1&wait=0"); check("设置告诉了大脑：" + reply, reply.Contains("\"dailyLimit\":300")); }
+            Destroy(menu); yield return Wait(.5f);
         }
 
         /// <summary>出错也要退出游戏，game.py 才能还原设置。</summary>
@@ -173,6 +217,9 @@ namespace AiDupeShot
                         mk.Play("idle_default", KAnim.PlayMode.Loop);
                     }
                     break;
+                case "options": break; // options 名字：读档前在主菜单里做，见 Options()
+                case "called":  // called 名字：看她现在是不是叫这个
+                    Say((d.GetProperName() == s[1] ? "成功 " : "FAIL ") + "她现在叫 " + d.GetProperName()); break;
                 case "ui":  // ui 标签：打开优先级和技能界面，各截一张看头像和全身像
                     DebugHandler.ToggleScreenshotMode(); foreach (var u in FindObjectsOfType<KCanvasScaler>()) u.SetUserScale(.6f);  // 缩小界面，不然左边的头像在画面外
                     yield return Wait(.5f); ManagementMenu.Instance.TogglePriorities(); yield return Wait(1.5f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/{s[1]}_000.png"); yield return Wait(.5f);

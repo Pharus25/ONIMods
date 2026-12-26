@@ -76,6 +76,7 @@ export function describeState(state, { canSwitch = false, moved = false } = {}) 
 export function characterPrompt(names) {
   return [
     '写一个即将从打印舱里走出来的复制人。',
+    '他到了殖民地会由照看的人另外起名，你写的名字只用来和来过的人区分，所以简介和性格里都不要提到名字。',
     names.length ? `这些人已经来过，名字和性格都不要和他们相似：${names.join('、')}。` : '',
   ].filter(Boolean).join('\n')
 }

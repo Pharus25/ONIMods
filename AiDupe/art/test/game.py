@@ -13,6 +13,7 @@ from kanim import GAME
 
 HERE = Path(__file__).resolve().parent; OUT = HERE / 'out'; SHOTS = OUT / 'shots'; KLEI = Path.home() / 'Documents/Klei/OxygenNotIncluded'
 MODS, PREFS, MOD, SAVE = KLEI / 'mods/mods.json', KLEI / 'kplayerprefs.yaml', KLEI / 'mods/Dev/AiDupeShot', KLEI / 'save_files/AiDupeLookTest'
+CONFIG = KLEI / 'mods/config/AiDupe/config.json'  # 玩家的模组配置，测试时用默认的
 LOG = Path.home() / 'AppData/LocalLow/Klei/Oxygen Not Included/Player.log'
 
 
@@ -33,12 +34,12 @@ def play(steps):
     saves = [os.environ['AIDUPE_SAVE']] if os.environ.get('AIDUPE_SAVE') else sorted(glob.glob(str(KLEI / '*save_files/**/*AiDupeTest*.sav'), recursive=True), key=os.path.getmtime)
     if not saves: sys.exit('没有找到测试存档，用环境变量 AIDUPE_SAVE 指定一个有 AI 小人的存档')
     if subprocess.run(['dotnet', 'build', str(HERE / 'game'), '-c', 'Release', '--nologo', '-v', 'q']).returncode: sys.exit(1)
-    shutil.rmtree(SHOTS, ignore_errors=True); SHOTS.mkdir(parents=True); keep = {p: p.read_bytes() for p in (MODS, PREFS) if p.exists()}
+    shutil.rmtree(SHOTS, ignore_errors=True); SHOTS.mkdir(parents=True); keep = {p: p.read_bytes() for p in (MODS, PREFS, CONFIG) if p.exists()}
     for p, b in keep.items(): (OUT / (p.name + '.bak')).write_bytes(b)  # 万一中途断电，可以从这里手动还原
     mind, copies = memories(steps), set(DUPES.glob('*/saves/*'))
     game = None
     try:
-        MOD.mkdir(); SAVE.mkdir(); shutil.copy(HERE / 'game/bin/Release/AiDupeShot.dll', MOD); shutil.copy(MOD.parent / 'AiDupe/mod_info.yaml', MOD)
+        CONFIG.unlink(missing_ok=True); MOD.mkdir(); SAVE.mkdir(); shutil.copy(HERE / 'game/bin/Release/AiDupeShot.dll', MOD); shutil.copy(MOD.parent / 'AiDupe/mod_info.yaml', MOD)
         (MOD / 'mod.yaml').write_text('title: "AiDupeShot"\ndescription: "test"\nstaticID: "AiDupeShot"\n'); shutil.copy(saves[-1], SAVE / 'AiDupeLookTest.sav')
         m = json.loads(keep[MODS].decode('utf-8-sig')); q = copy.deepcopy(next(x for x in m['mods'] if x['staticID'] == 'AiDupe')); q['label'].update(id='AiDupeShot', title='AiDupeShot', version=0); q['staticID'] = 'AiDupeShot'
         m['mods'].append(q); MODS.write_text(json.dumps(m, indent=2, ensure_ascii=False), 'utf8')
@@ -48,6 +49,7 @@ def play(steps):
         except subprocess.TimeoutExpired: print('超时，关掉这次打开的游戏')
     finally:
         if game and game.poll() is None: game.kill(); game.wait(20)
+        CONFIG.unlink(missing_ok=True)  # 测试里新存的
         for p, b in keep.items(): p.write_bytes(b)
         for p in memories(steps).keys() - mind.keys(): p.unlink()  # 测试里新写的
         for p, b in mind.items(): p.write_bytes(b)

@@ -13,6 +13,7 @@
 
 # Use ! to include specific third-party libraries if needed, e.g.:
 # !PLib.dll
+!AiDupe/Mod/lib/PLib.dll
 
 ## Others ##
 .DS_Store

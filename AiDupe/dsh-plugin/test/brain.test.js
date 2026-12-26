@@ -56,7 +56,7 @@ class FakeGame {
     if (url.pathname === '/events') {
       const after = Number(url.searchParams.get('after'))
       if (this.seq <= after) await new Promise(resolve => this.waiters.push(resolve))
-      return send(200, { ok: true, epoch: this.epoch, seq: this.seq, events: this.log.filter(e => e.seq > after), wantsCharacter: this.wantsCharacter })
+      return send(200, { ok: true, epoch: this.epoch, seq: this.seq, events: this.log.filter(e => e.seq > after), wantsCharacter: this.wantsCharacter, ...(this.settings && { settings: this.settings }) })
     }
     let raw = ''
     for await (const chunk of req) raw += chunk
@@ -412,6 +412,7 @@ test('游戏需要新角色时提前写好，用掉后再写下一个，并避�
   await until(() => results.length === 1, '写好角色')
   assert.equal(sessions.created[0].agentPreset, 'oni-dupe-creator')
   assert.match(sessions.prompts[0].text, /老周/)
+  assert.match(sessions.prompts[0].text, /不要提到名字/, '名字由玩家在模组配置里定')
   assert.deepEqual(game.character, NEWCOMER)
   assert.deepEqual(results, ['小石 准备好了。'])
 
@@ -440,6 +441,20 @@ test('达到每日上限后也不写角色', async () => {
   launch({ dailyLimit: 1 })
   await until(() => logs.some(l => l.includes('上限')), '上限日志')
   assert.equal(sessions.created.length, 0)
+})
+
+test('用游戏的模组配置里的设置，改了马上生效，没给的用原来的', async () => {
+  game.settings = { dailyLimit: 1 }
+  const brain = launch({ dailyLimit: 50, sessionTurns: 7 })
+  await until(() => sessions.prompts.length === 1, '第一次思考')
+  assert.equal(brain.config.sessionTurns, 7)
+  game.publish('free', '甲')
+  await until(() => logs.some(l => l.includes('上限')), '上限日志')
+  assert.equal(sessions.prompts.length, 1)
+
+  game.settings = { dailyLimit: 5 }
+  game.publish('free', '乙')
+  await until(() => sessions.prompts.length === 2, '调高上限后继续思考')
 })
 
 test('预设只开放该有的工具，且每个工具都存在', () => {
