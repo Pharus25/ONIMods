@@ -3,7 +3,13 @@
   "version": "0.2.0",
   "description": "让 DeepSeek 成为《缺氧》里一个小人的大脑，需要配合 AiDupe 模组使用。",
   "keywords": ["dsh-plugin", "oxygen-not-included"],
-  "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/Pharus25/ONIMods/tree/main/AiDupe",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pharus25/ONIMods.git",
+    "directory": "AiDupe/dsh-plugin"
+  },
   "type": "module",
   "main": "index.js",
   "exports": {

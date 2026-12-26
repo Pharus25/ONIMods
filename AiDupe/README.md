@@ -133,6 +133,17 @@
 - 路一通，通知就自动收起来。他手上没事时会自己走回家；路上不安全就先留在原地。
 - 在火箭里，或者在没有打印舱也没有他的床的星球上干活时，不判断。
 
+### 按名称安装插件
+
+插件[发布到 npm](#发布插件) 以后，可以在 DeepSeek Harness 的插件页输入 `dsh-oni-dupe` 安装，或者用这条命令代替第 3 步的命令：
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add dsh-oni-dupe
+```
+
+- 已经用别的办法装过时，先卸载再装。
+- 这里只安装 dsh 插件，缺氧模组仍要按第 1 步编译安装。
+
 ### 从 GitHub 安装插件
 
 插件也可以直接从 GitHub 安装，用这条命令代替第 3 步的命令：
@@ -194,3 +205,13 @@ AI 小人的贴图和动作怎么画、还差哪些、怎么测试，见 [art/RE
 ```powershell
 cd D:\VSRepos\ONIMods\AiDupe\dsh-plugin; node --test
 ```
+
+### 发布插件
+
+先改大 `dsh-plugin/package.json` 里的 `version`（第一次发布不用改），同一个版本号不能重复发布。没登录过 npm 时先运行 `npm login`，然后：
+
+```powershell
+cd D:\VSRepos\ONIMods\AiDupe\dsh-plugin; npm publish
+```
+
+插件页显示的介绍是 `dsh-plugin/README.md`，会一起发布。
