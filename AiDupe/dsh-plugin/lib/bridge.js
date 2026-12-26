@@ -27,7 +27,8 @@ export class Bridge {
   choose(id, signal, canSwitch = false) { return this.#call('POST', '/choose', { id, switch: canSwitch }, signal) }
   rest(seconds, signal) { return this.#call('POST', '/rest', { seconds }, signal) }
   prepareCharacter(character, signal) { return this.#call('POST', '/character', character, signal) }
-  say(text, signal) { return this.#call('POST', '/say', { text }, signal) }
+  /** help：被困时在求救，这句话也写进游戏的通知。 */
+  say(text, signal, help = false) { return this.#call('POST', '/say', { text, ...(help && { help }) }, signal) }
 
   async #call(method, route, body, signal, timeoutMs = 10_000) {
     const limit = AbortSignal.timeout(timeoutMs)

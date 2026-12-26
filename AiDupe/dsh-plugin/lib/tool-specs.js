@@ -44,7 +44,8 @@ export function toolSpecs(getBrain) {
 
     tool('say', '说一句话，会显示在你头顶。', {
       text: { type: 'string', required: true, description: '要说的话，不超过 40 个字' },
-    }, async (brain, args, signal) => `你说：“${(await brain.bridge.say(args.text, signal)).said}”`),
+      help: { type: 'boolean', description: '被困时求救才填 true，这句话会显示在给照看殖民地的人的通知里。平时说话不用填' },
+    }, async (brain, args, signal) => `你说：“${(await brain.bridge.say(args.text, signal, args.help === true)).said}”`),
 
     tool('remember', '记住一件以后还想记得的事。', {
       text: { type: 'string', required: true, description: '用自己的话写，一两句' },

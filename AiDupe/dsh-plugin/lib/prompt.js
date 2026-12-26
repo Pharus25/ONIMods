@@ -55,6 +55,7 @@ export function describeState(state, { canSwitch = false, moved = false } = {}) 
     `【身体】${describeBody(self)}`,
     `【手上的事】${state.doing ?? '没有'}${state.intent ? `；你打算做：${state.intent}` : ''}`,
   ]
+  if (state.stranded) lines.push(`【被困】回家的路断了，你走不回去，在${state.stranded}。路要靠照看殖民地的人打通，可以用 say（help 填 true）告诉对方你在哪、现在怎么样`)
   if (state.asking) lines.push(`【在等答复】你问过照看殖民地的人能不能${state.asking}，对方还没回答，现在还不能造`)
   if (moved) lines.push('【走动】你已经不在之前的地方了。看到的人和东西、冷热和空气跟之前不一样，是因为你换了地方')
   if (place) {

@@ -26,6 +26,7 @@ namespace AiDupe
         private const int Remember = 20;         // 记得最近没走到的几处，不一直试同一个地方
         private const int LongestHeldBreath = 8; // 路上最多连着几格不能呼吸
         private const int MaxGerms = 500;
+        internal const int AlreadyHome = 4;      // 离家不到这么远就算到了
         private const float MaxRadiation = 100f, MaxRadiationInLead = 290f; // 铅服能挡掉三分之二
         private const float ColdestInSuit = 173f, HottestInSuit = 423f;     // 穿气压服这类时，零下 100 度到 150 度。衣服能撑到更热，留些余地
         private const float ColdestInPassing = 213f, HottestInPassing = 343f; // 检查站门口常漏气，穿脱时路过几格，不烫伤冻伤就行
@@ -44,9 +45,11 @@ namespace AiDupe
         private readonly MinionIdentity dupe;
         private readonly Navigator navigator;
         private readonly AiPlaces places;
+        private readonly AiRescue rescue;
         private readonly List<int> unreached = new List<int>();
         private readonly int offerId = Chore.GetNextChoreID();
         private int planned = Grid.InvalidCell;
+        private int wayHome = Grid.InvalidCell; // 路通了，要走回这里
         private Trip trip;
         private float nextTime, nextTry;
         private int cycle = -1, trips;
@@ -56,6 +59,7 @@ namespace AiDupe
             this.dupe = dupe;
             places = new AiPlaces(id);
             navigator = dupe.GetComponent<Navigator>();
+            rescue = new AiRescue(dupe);
         }
 
         private static float Now => GameClock.Instance.GetTime();
@@ -85,19 +89,44 @@ namespace AiDupe
         }
 
         /// <summary>每秒一次。idleFor 是已经闲了多久（游戏秒），在歇着或有打算时是 0。</summary>
-        internal void Tick(float idleFor, bool free)
+        internal void Tick(float idleFor, bool free, bool resting)
         {
             LookAtPlaces();
+            if (rescue.Tick(trip == null ? Grid.InvalidCell : trip.Home)) wayHome = rescue.ReachableHome();
+            if (!resting) GoHome(free);
             if (trip != null)
             {
                 trip.LookAround();
-                if (!SafeTime() || trip.IsStuckAtHome) Stop();
+                if (!trip.Homeward && !SafeTime() || trip.IsStuckAtHome) Stop();
                 return;
             }
             if (idleFor < BoredAfter || Now < nextTry || !free || !CanGo()) return;
             nextTry = Now + TryAgain;
             if (Begin(FindSpot(Grid.PosToCell(dupe.gameObject)), true))
                 EventHub.Publish("bored", "你在家闲得无聊，自己出门探索去了。");
+        }
+
+        /// <summary>被困住了，现在在哪。没被困是 null。</summary>
+        internal string StrandedAt => rescue.Where;
+
+        internal bool Stranded => rescue.Stranded;
+
+        internal void CallForHelp(string words) => rescue.Speak(words);
+
+        /// <summary>脱困以后走回家。已经有别的事做就不专门回去；路上危险就先等着。</summary>
+        private void GoHome(bool free)
+        {
+            if (wayHome == Grid.InvalidCell || trip != null) return;
+            int here = Grid.PosToCell(dupe.gameObject), home = wayHome;
+            if (!free || !Grid.IsValidCell(here) || AiPlaces.IsNear(here, home, AlreadyHome))
+            {
+                wayHome = Grid.InvalidCell;
+                return;
+            }
+            Suit suit = Worn;
+            if (!navigator.CanReach(home) || !IsSafePath(here, navigator.CurrentNavType, home, ref suit, out _)) return;
+            wayHome = Grid.InvalidCell;
+            trip = new Trip(this, dupe, home);
         }
 
         /// <summary>走到以前去过的地方附近时更新记忆，不管是去干活还是探索。</summary>
@@ -121,7 +150,7 @@ namespace AiDupe
                 cycle = today;
                 trips = 0;
             }
-            return trips < DailyLimit && Now >= nextTime && SafeTime() && IsFreeFor(HoursToGo) && FeelsGood();
+            return !Stranded && trips < DailyLimit && Now >= nextTime && SafeTime() && IsFreeFor(HoursToGo) && FeelsGood();
         }
 
         private bool SafeTime()
@@ -298,7 +327,21 @@ namespace AiDupe
         }
 
         /// <summary>去做别的了，或者不让去了。</summary>
-        internal void Stop() => trip?.Cancel();
+        internal void Stop()
+        {
+            wayHome = Grid.InvalidCell;
+            trip?.Cancel();
+        }
+
+        /// <summary>他不在了，连求救的通知也收走。</summary>
+        internal void Close()
+        {
+            Stop();
+            rescue.Close();
+        }
+
+        /// <summary>走不回出发的地方。家里别处还走得到就去那里，都走不到时过一会儿会求救。</summary>
+        internal void LostWayBack() => wayHome = rescue.ReachableHome();
 
         internal void Arrived(int cell) => places.Arrive(cell, Worn != Suit.None);
 
@@ -311,14 +354,16 @@ namespace AiDupe
         /// <summary>这一趟结束了。started 是真的动身了，没动身不算一次。report 是告诉大脑的话，没什么可说时是 null。</summary>
         internal void Ended(bool started, string report)
         {
+            bool homeward = trip?.Homeward == true;
             trip = null;
-            if (started) nextTime = Now + Pause;
+            if (homeward) { } // 只是回家，不算出门
+            else if (started) nextTime = Now + Pause;
             else trips = Math.Max(0, trips - 1);
             if (report != null) EventHub.Publish("explored", report);
         }
     }
 
-    /// <summary>出门一趟：走到一处，左右看看，再去下一处，最后回到出发的地方。被别的事打断就到此为止。</summary>
+    /// <summary>出门一趟：走到一处，左右看看，再去下一处，最后回到出发的地方。被别的事打断就到此为止。脱困后回家也用它，这时哪也不逛。</summary>
     internal sealed class Trip
     {
         private const int MaxStops = 3;
@@ -338,10 +383,11 @@ namespace AiDupe
         private readonly List<string> went = new List<string>(); // 去了哪几处
         private string news;
         private int stops;
-        private bool started, newLand, cancelled, over, woreSuit;
+        private bool started, newLand, cancelled, over, woreSuit, cutOff;
 
         internal int Home { get; }
         internal int Target { get; private set; }
+        internal bool Homeward { get; }
 
         internal Trip(AiExplorer explorer, MinionIdentity dupe, int first, bool bored)
         {
@@ -353,17 +399,37 @@ namespace AiDupe
             chore = new ExploreChore(this, dupe);
         }
 
+        /// <summary>直接回家。</summary>
+        internal Trip(AiExplorer explorer, MinionIdentity dupe, int home)
+        {
+            this.explorer = explorer;
+            this.dupe = dupe;
+            Home = Target = home;
+            Homeward = true;
+            chore = new ExploreChore(this, dupe);
+        }
+
         /// <summary>刚要出门就来了别的事，一直没动身。不留着，免得忙完了又突然跑出去。</summary>
         internal bool IsStuckAtHome => !started && GameClock.Instance.GetTime() - startedAt > StartLimit;
 
         internal void SetOut() => started = true;
 
-        /// <summary>天晚了、氧气不多了，或者受伤了，别再往前走。</summary>
+        /// <summary>没能走到家。已经在旁边了就算到了，例如出发的那一格后来造了东西，返回 true。</summary>
+        internal bool EndNearHome()
+        {
+            int here = Grid.PosToCell(dupe.gameObject);
+            if (Grid.IsValidCell(here) && AiPlaces.IsNear(here, Home, AiExplorer.AlreadyHome)) return true;
+            cutOff = true;
+            if (!Homeward) explorer.LostWayBack();
+            return false;
+        }
+
+        /// <summary>被困了、天晚了、氧气不多了，或者受伤了，别再往前走。</summary>
         internal bool MustTurnBack
         {
             get
             {
-                if (explorer.IsLate(Home) || (Perception.Percent(Db.Get().Amounts.HitPoints, dupe) ?? 100) < HurtBelow) return true;
+                if (explorer.Stranded || explorer.IsLate(Home) || (Perception.Percent(Db.Get().Amounts.HitPoints, dupe) ?? 100) < HurtBelow) return true;
                 if (explorer.Worn == Suit.None) return false;
                 Assignable suit = dupe.GetEquipment().GetAssignable(Db.Get().AssignableSlots.Suit);
                 SuitTank tank = suit == null ? null : suit.GetComponent<SuitTank>();
@@ -435,13 +501,13 @@ namespace AiDupe
             if (over) return;
             over = true;
             if (GameClock.Instance == null) return; // 正在退出殖民地
-            string report = cancelled || stops == 0 && !newLand ? null : Report(finished);
+            string report = Homeward || cancelled || stops == 0 && !newLand ? null : Report(finished);
             explorer.Ended(started, news == null ? report : report + news);
         }
 
         private string Report(bool finished)
         {
-            string text = finished ? (bored ? "你闲着没事，出门探索了一趟，刚回来。" : "你出门探索了一趟，刚回来。") : "你出门探索，逛到一半有别的事，就不逛了。";
+            string text = cutOff ? "你出门探索了一趟，可是走不回出发的地方了。" : finished ? (bored ? "你闲着没事，出门探索了一趟，刚回来。" : "你出门探索了一趟，刚回来。") : "你出门探索，逛到一半有别的事，就不逛了。";
             if (went.Count > 0) text += "你去了" + string.Join("，还有", went) + "。";
             if (woreSuit) text += "路上穿了太空服，到了平时到不了的地方。";
             text += newLand ? "你看到了一片以前没探明的地方" : "这次去的都是早就探明的地方";
@@ -496,20 +562,26 @@ namespace AiDupe
         {
 #pragma warning disable 649 // 由游戏自动创建
             internal TargetParameter One;
-            internal State walk, look, turn, next, lost, back, done;
+            internal State start, walk, look, turn, next, lost, back, cutOff, done;
 #pragma warning restore 649
 
             public override void InitializeStates(out BaseState default_state)
             {
-                default_state = walk;
+                default_state = start;
                 Target(One);
                 root.Exit(smi => smi.Trip.End(smi.Finished));
-                walk.Enter(smi => smi.Trip.SetOut()).MoveTo(smi => smi.Trip.Target, look, lost).Transition(back, smi => smi.Trip.MustTurnBack);
+                start.Enter(smi =>
+                {
+                    smi.Trip.SetOut();
+                    smi.GoTo(smi.Trip.Homeward ? back : walk);
+                });
+                walk.MoveTo(smi => smi.Trip.Target, look, lost).Transition(back, smi => smi.Trip.MustTurnBack);
                 look.Enter(smi => smi.Trip.Arrive()).PlayAnim("idle_default", KAnim.PlayMode.Loop).ScheduleGoTo(3f, turn);
                 turn.Enter(smi => smi.GetComponent<Facing>().SwapFacing()).PlayAnim("idle_default", KAnim.PlayMode.Loop).ScheduleGoTo(3f, next);
                 next.Enter(smi => smi.Next(true));
                 lost.Enter(smi => smi.Next(false));
-                back.MoveTo(smi => smi.Trip.Home, done, done);
+                back.MoveTo(smi => smi.Trip.Home, done, cutOff);
+                cutOff.Enter(smi => smi.Finished = smi.Trip.EndNearHome()).ReturnSuccess();
                 done.Enter(smi => smi.Finished = true).ReturnSuccess();
             }
         }

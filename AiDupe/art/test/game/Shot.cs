@@ -225,6 +225,7 @@ namespace AiDupeShot
                 case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
                 case "own": yield return Own(); break;  // own：她自己找活、接连做、被取消、改主意、关掉开关、收野生作物、收拾地上的东西
                 case "explore": yield return Explore(); break;  // explore：她没活时出门探索、自己闲得出门、被活和休息打断、不去危险的地方、关掉开关
+                case "stranded": yield return Stranded(); break;  // stranded：路断一会儿不算，满 15 秒才求救，被困时不出门，路通了自己走回家
                 case "places": yield return Places(); break;  // places：去过的地方记得住，离开后变了不知道，再去看到才更新，几天内不重复去
                 case "remembers":  // remembers 文字 yes|no：她现在记得的地方里有没有这个词，配合 save、load 用
                     string known = PlacesText(); Say((known.Contains(s[1]) == (s[2] == "yes") ? "  成功 " : "FAIL ") + "去过的地方：" + known); break;
@@ -459,7 +460,7 @@ namespace AiDupeShot
             string rare = Perceived(SimHashes.Wolframite);
 
             if (!Strip(-9, far + 4)) yield break;
-            yield return Wait(.5f); for (int i = 0; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); Fill(Grid.OffsetCell(home, ore, 3), SimHashes.Wolframite, 1000f);
+            yield return Wait(.5f); yield return Bed(-4); for (int i = 0; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); Fill(Grid.OffsetCell(home, ore, 3), SimHashes.Wolframite, 1000f);
             yield return Wait(1f); SpeedControlScreen.Instance.SetSpeed(2); stand(0); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(.5f); stand(0);
             yield return until(() => nav.GetNavigationCost(home) >= 0 && driver.GetCurrentChore()?.choreType.Id == "IdleChore", 15f); yield return Wait(1f); stand(0); yield return Wait(1f);
 
@@ -481,6 +482,60 @@ namespace AiDupeShot
         }
 
         static string Perceived(BuildingDef def) => System.Text.RegularExpressions.Regex.Replace(def.Name, "<[^>]*>", "");
+
+        /// <summary>挖空 x 到 -1，放一张她自己的床。测试的走廊离打印舱很远，没有床的话她一直算被困。</summary>
+        IEnumerator Bed(int x)
+        {
+            for (int i = x; i < 0; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f);
+            yield return Wait(.5f); var def = Assets.GetBuildingDef("Bed"); var bed = def.Build(Grid.OffsetCell(home, x, 0), Orientation.Neutral, null, def.DefaultElements(), 293f, false);
+            yield return Wait(.3f); bed.GetComponent<Assignable>().Assign(d);
+        }
+
+        /// <summary>左头是她的床，她在右边时把走廊堵上。</summary>
+        IEnumerator Stranded()
+        {
+            const int far = 26, wall = 5;
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>(); var hub = Type.GetType("AiDupe.EventHub, AiDupe");
+            object explorer = Explorer(), rescue = AccessTools.Field(explorer.GetType(), "rescue").GetValue(explorer); object trip() => AccessTools.Field(explorer.GetType(), "trip").GetValue(explorer);
+            Notification note() => (Notification)AccessTools.Field(rescue.GetType(), "notification").GetValue(rescue); float clock() => GameClock.Instance.GetTime();
+            List<Newtonsoft.Json.Linq.JObject> events(string kind) => ((List<Newtonsoft.Json.Linq.JObject>)AccessTools.Field(hub, "Events").GetValue(null)).Where(e => (string)e["type"] == kind).ToList();
+            Newtonsoft.Json.Linq.JObject state() => (Newtonsoft.Json.Linq.JObject)AccessTools.Method(type, "Describe").Invoke(body, new object[] { false }); bool offered() => state()["options"].Any(o => (string)o["what"] == "出门探索");
+            void fresh() { foreach (var f in new[] { "nextTime", "nextTry" }) AccessTools.Field(explorer.GetType(), f).SetValue(explorer, 0f); AccessTools.Field(explorer.GetType(), "trips").SetValue(explorer, 0); Forget(explorer); }
+            void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what); int x() => Grid.CellToXY(Grid.PosToCell(d)).x - Grid.CellToXY(home).x;
+            IEnumerator until(Func<bool> ok, float max) { for (float a = clock(); clock() - a < max && !ok();) { Comfort(d, true); yield return null; } }  // 这里的 max 是游戏秒
+            void block(bool shut) { for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, wall, j), shut ? SimHashes.SandStone : SimHashes.Oxygen, shut ? 1000f : 1.8f); }
+            void stand(int i) { nav.Stop(); d.transform.SetPosition(Grid.CellToPosCBC(Grid.OffsetCell(home, i, 0), Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); }
+            bool cut() => !nav.CanReach(home);
+
+            var plan = d.GetComponent<Schedulable>().GetSchedule(); for (int i = 0; i < plan.GetBlocks().Count; i++) plan.SetBlockGroup(i, Db.Get().ScheduleGroups.Worktime);
+            if (!Strip(-9, far + 4)) yield break;
+            yield return Wait(.5f); for (int i = 0; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); yield return Bed(-4);
+            SpeedControlScreen.Instance.SetSpeed(2); stand(0); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(.5f); stand(0);
+            yield return until(() => !cut() && driver.GetCurrentChore()?.choreType.Id == "IdleChore", 40f); yield return until(() => false, 20f); check($"回得了家时不求救：{note()?.titleText}，{(string)state()["stranded"]}", note() == null && (string)state()["stranded"] == null);
+
+            stand(12); block(true); yield return until(cut, 5f); check("路断了", cut()); yield return until(() => false, 9f); check("断了 9 秒，还不求救", note() == null); block(false); yield return until(() => !cut(), 5f); yield return until(() => false, 12f); check("路又通了，没有误报", note() == null && events("stranded").Count == 0);
+
+            stand(0); yield return until(() => driver.GetCurrentChore()?.choreType.Id == "IdleChore", 20f); fresh(); Comfort(d, true); AccessTools.Field(explorer.GetType(), "planned").SetValue(explorer, Grid.InvalidCell);
+            bool left = (bool)AccessTools.Method(explorer.GetType(), "Go").Invoke(explorer, new object[] { true }); check("出门", left); if (!left) yield break;
+            yield return until(() => x() >= wall + 3, 60f); block(true); yield return until(cut, 5f); float from = clock(); yield return until(() => note() != null, 40f); float waited = clock() - from;
+            check($"探索时路断了，{waited:0.0} 秒后求救：{note()?.titleText}", note()?.Notifier != null && waited >= 11f && waited <= 21f); if (note() == null) yield break;
+            Say("  " + note().ToolTip(null, null).Replace("\n", " / ")); Say("  " + events("stranded").Last()); check("马上告诉大脑，状态里也有", (bool)events("stranded").Last()["urgent"] && (string)state()["stranded"] != null);
+            yield return until(() => trip() == null, 40f); string told = (string)events("explored").LastOrDefault()?["text"]; check("不说自己回来了：" + told, trip() == null && (told == null || told.Contains("走不回") && !told.Contains("刚回来")));
+            fresh(); check("被困时不出门", !offered()); yield return until(() => false, 20f); check("只求救一次", events("stranded").Count == 1 && x() > wall);
+            IEnumerator shot(string name) { DebugHandler.ToggleScreenshotMode(); Look(); yield return Wait(.7f); ScreenCapture.CaptureScreenshot($"{cfg[1]}/{name}.png"); yield return Wait(.4f); DebugHandler.ToggleScreenshotMode(); }
+            void say(string words, bool help) => AccessTools.Method(type, "Say").Invoke(body, new object[] { words, help }); string title() => note()?.titleText; int shown() => (int)NotificationManager.Instance.GetType().GetFields(AccessTools.all).Select(f => f.GetValue(NotificationManager.Instance)).OfType<List<Notification>>().Sum(l => l.Count(n => n.NotifierName == note().NotifierName && n.Type == NotificationType.Bad && n.titleText.Contains("：“")));
+            check("先是现成的话：" + title(), title()?.Contains("我被困住了") == true); yield return shot("求救1"); var first = note();
+            say("今天的泥巴真好吃", false); check("聊别的，通知不变", note() == first);
+            say("救命呀！通道塌了，我在打印舱右边好远的地方，\n尾巴都卡住啦，快来挖我出去嘛，拜托拜托！", true); check("开口求救，换成她自己的话：" + title(), title()?.Contains("尾巴都卡住啦") == true && !title().Contains("\n") && first.Notifier == null && note().Notifier != null); yield return Wait(.5f); check($"只有一条求救通知（{shown()}）", shown() == 1); yield return shot("求救2");
+
+            var old = note(); int trips = (int)AccessTools.Field(explorer.GetType(), "trips").GetValue(explorer); block(false); yield return until(() => note() == null, 10f); check("路通了，通知收起来：" + (string)events("freed").LastOrDefault()?["text"], note() == null && old.Notifier == null && events("freed").Count == 1);
+            yield return until(() => x() <= 0 && trip() == null, 60f); check($"自己走回家，到了 {x()}，不算出门一次", x() <= 0 && trip() == null && (int)AccessTools.Field(explorer.GetType(), "trips").GetValue(explorer) == trips);
+
+            say("救命！", true); check("没被困时喊救命，不弹通知", note() == null);
+            stand(14); block(true); yield return until(() => note() != null, 40f); check("没在探索时被困也求救", note() != null && events("stranded").Count == 2);
+            AccessTools.Method(type, "Release").Invoke(body, null); check("不归模组管了，通知也收走", note() == null);
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
 
         /// <summary>左边是凉快的氧气，右边过了太空服检查站是很热的二氧化碳。</summary>
         IEnumerator Suits()
@@ -507,7 +562,7 @@ namespace AiDupeShot
             var plan = d.GetComponent<Schedulable>().GetSchedule(); void allDay(int workFor) { int all = plan.GetBlocks().Count, now = plan.GetCurrentBlockIdx(); for (int i = 0; i < all; i++) plan.SetBlockGroup((now + i) % all, i < workFor ? Db.Get().ScheduleGroups.Worktime : Db.Get().ScheduleGroups.Sleep); }
             allDay(999);
             if (!Strip(near - 4, far + 4)) yield break;
-            yield return Wait(.5f); for (int i = near; i <= gate; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); gas(363f); yield return Wait(1f);
+            yield return Wait(.5f); for (int i = near; i <= gate; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); gas(363f); yield return Bed(-4); yield return Wait(1f);
             SpeedControlScreen.Instance.SetSpeed(2); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor);
             var marker = put("SuitMarker", gate); var locker = put("SuitLocker", gate - 1).GetComponent<SuitLocker>(); locker.ConfigNoSuit(); hide();
             yield return Wait(1f); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(.5f); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); yield return until(() => nav.GetNavigationCost(home) >= 0 && driver.GetCurrentChore()?.choreType.Id == "IdleChore", 15f); yield return Wait(1f); gas(363f); yield return Wait(.2f); Say($"  她在 {x()}，{nav.CurrentNavType}，正在 {driver.GetCurrentChore()?.choreType.Id}");
@@ -558,7 +613,7 @@ namespace AiDupeShot
 
             Say($"  一天过了 {GameClock.Instance.GetCurrentCycleAsPercentage() * 100:0} %"); var plan = d.GetComponent<Schedulable>().GetSchedule(); for (int i = 0; i < plan.GetBlocks().Count; i++) plan.SetBlockGroup(i, Db.Get().ScheduleGroups.Worktime); // 整天都不睡，免得快到睡觉时间就不出门
             if (!Strip(-9, far + 4)) yield break;
-            yield return Wait(.5f); for (int i = -4; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f);
+            yield return Wait(.5f); for (int i = -4; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); yield return Bed(-4);
             for (int j = 3; j <= 5; j++) Fill(Grid.OffsetCell(home, far - 2, j), SimHashes.Cuprite, 1000f);
             yield return Wait(.5f); var hatch = Util.KInstantiate(Assets.GetPrefab("Hatch"), Grid.CellToPosCBC(Grid.OffsetCell(home, far - 4, 0), Grid.SceneLayer.Creatures)); hatch.SetActive(true);
             SpeedControlScreen.Instance.SetSpeed(2); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); yield return Wait(1f); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return back();

@@ -249,8 +249,8 @@ namespace AiDupe
                     int seconds = ReadBody(request).Value<int?>("seconds") ?? throw new BridgeException("bad_request", "缺少时间 seconds。");
                     return MainThread.Run(() => Controller().Rest(seconds));
                 case "POST /say":
-                    string text = ReadBody(request).Value<string>("text");
-                    return MainThread.Run(() => Controller().Say(text));
+                    JObject speech = ReadBody(request);
+                    return MainThread.Run(() => Controller().Say(speech.Value<string>("text"), speech.Value<bool?>("help") ?? false));
                 default:
                     throw new BridgeException("not_found", "没有这个接口。");
             }

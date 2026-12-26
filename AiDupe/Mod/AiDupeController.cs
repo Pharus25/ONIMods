@@ -82,7 +82,7 @@ namespace AiDupe
                 CheckRest();
                 vitals.Check(dupe);
                 idle.Check(!Resting && intent == null && IsIdle(driver.GetCurrentChore()));
-                explorer.Tick(idle.IdleFor, HasNothingToDo);
+                explorer.Tick(idle.IdleFor, HasNothingToDo, Resting);
                 Social.Tick();
             }
         }
@@ -136,7 +136,7 @@ namespace AiDupe
         {
             DropIntent();
             CloseRequest();
-            explorer?.Stop();
+            explorer?.Close();
             explorer = null;
             dupe = null;
             consumer = null;
@@ -186,6 +186,7 @@ namespace AiDupe
             state["key"] = id;
             state["intent"] = Resting ? "歇一会儿" : intent?.Label;
             state["asking"] = Asking;
+            state["stranded"] = explorer.StrandedAt;
             state["places"] = explorer.DescribePlaces();
             return state;
         }
@@ -358,7 +359,8 @@ namespace AiDupe
             return new JObject { ["seconds"] = seconds };
         }
 
-        internal JObject Say(string text)
+        /// <summary>help 是在求救，被困时这句话也写进通知。</summary>
+        internal JObject Say(string text, bool help)
         {
             RequireDupe();
             text = Perception.Plain(text).Trim();
@@ -366,6 +368,7 @@ namespace AiDupe
             if (text.Length > MaxSpeechLength) text = text.Substring(0, MaxSpeechLength) + "…";
             bubble.Show(text, dupe.transform);
             ChatBox.Show(text);
+            if (help) explorer.CallForHelp(text);
             return new JObject { ["said"] = text };
         }
 

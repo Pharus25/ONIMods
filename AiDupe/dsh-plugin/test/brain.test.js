@@ -325,6 +325,19 @@ test('想造东西是先去问，等答复时知道还不能造', async () => {
   assert.doesNotMatch(describeState(STATE), /等答复/)
 })
 
+test('被困时一直知道自己回不去、在哪', () => {
+  assert.match(describeState({ ...STATE, stranded: '打印舱右边约 40 格' }), /【被困】回家的路断了，你走不回去，在打印舱右边约 40 格。/)
+  assert.doesNotMatch(describeState({ ...STATE, stranded: null }), /被困/)
+})
+
+test('求救的话标明是求救，平时说话不标', async () => {
+  const said = []
+  const brain = { bridge: { say: async (text, _signal, help) => { said.push([text, help]); return { said: text } } } }
+  assert.equal(await runTool(brain, 'say', { text: '救命，我在右边！', help: true }), '你说：“救命，我在右边！”')
+  await runTool(brain, 'say', { text: '今天真热' })
+  assert.deepEqual(said, [['救命，我在右边！', true], ['今天真热', false]])
+})
+
 test('看得见的东西写明只是附近的，列不完时说还有', () => {
   const seen = state => /【眼前看得见的东西】(.*)/.exec(describeState({ ...STATE, ...state }))[1]
   assert.equal(seen({}), '（只是附近的，别处还有）餐桌')

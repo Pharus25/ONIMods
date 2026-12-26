@@ -7,7 +7,7 @@ import { characterPrompt, describeState, hasMoved, wakePrompt } from './prompt.j
 
 const DEFAULTS = {
   minIntervalSeconds: 30, // 两次思考至少间隔多久
-  urgentIntervalSeconds: 5, // 窒息、受伤等紧急情况的间隔
+  urgentIntervalSeconds: 5, // 窒息、受伤、被困等紧急情况的间隔
   dailyLimit: 300, // 每天最多思考几次，控制费用
   sessionTurns: 40, // 一个会话思考多少次后换新会话，避免上下文越来越长
   thinkTimeoutSeconds: 180,
