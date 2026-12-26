@@ -225,6 +225,7 @@ namespace AiDupeShot
                 case "switch": yield return Switch(); break;  // switch：她在挖砂岩时，叫她去拆旁边的砖，看会不会换、换完会不会回去
                 case "own": yield return Own(); break;  // own：她自己找活、接连做、被取消、改主意、关掉开关、收野生作物、收拾地上的东西
                 case "explore": yield return Explore(); break;  // explore：她没活时出门探索、自己闲得出门、被活和休息打断、不去危险的地方、关掉开关
+                case "suits": yield return Suits(); break;  // suits：有可用的太空服时穿上去更危险的地方，没有就只去安全的；太热不去，氧气不多就回来，叫停后会还掉
                 case "builds": yield return Builds(); break;  // builds：她自己造梯子、灯、床、餐桌、装饰，被取消，不重复造
                 case "order": yield return Pending(s.Length > 1 ? s[1] : "挖"); break;  // order [造|问]：自己下一张单（造是同意以后的蓝图，问是还没答复）但不去做，再关掉开关，接着用 save、load
                 case "noorder": yield return NoPending(); break;  // noorder：读档后，她的单已经收走，开关还是关着，再点打印舱的按钮打开
@@ -419,6 +420,76 @@ namespace AiDupeShot
             Say("  最后的想法：" + string.Join("、", own().Keys));
             d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
         }
+        /// <summary>找一块没有建筑的长条，填满凉的砂岩，把 home 挪过去。</summary>
+        bool Strip(int left, int right)
+        {
+            var spots = Enumerable.Range(left, right - left + 1).SelectMany(i => Enumerable.Range(-4, 14).Select(j => new CellOffset(i, j))).ToArray(); int w = Grid.WorldIdx[home];
+            var from = d.GetMyWorld().WorldOffset; var size = d.GetMyWorld().WorldSize; int at = Grid.InvalidCell, best = int.MaxValue;
+            for (int cx = from.x - left + 3; cx < from.x + size.x - right - 4; cx += 3) for (int cy = from.y + 8; cy < from.y + size.y - 12; cy += 2)
+            {
+                int c = Grid.XYToCell(cx, cy), distance = Grid.GetCellDistance(home, c); if (distance >= best) continue; bool bad = false;
+                foreach (var o in spots) { int q = Grid.OffsetCell(c, o); if (!Grid.IsValidCell(q) || Grid.WorldIdx[q] != w || Grid.Element[q].hardness == 255 || Grid.Foundation[q] || Grid.Objects[q, (int)ObjectLayer.Building] != null || Grid.Objects[q, (int)ObjectLayer.Plants] != null) { bad = true; break; } }
+                if (!bad) { best = distance; at = c; }
+            }
+            if (at == Grid.InvalidCell) { Say("FAIL 找不到空地"); return false; }
+            home = at; foreach (var o in spots) { int q = Grid.OffsetCell(home, o); Grid.Reveal(q); Fill(q, SimHashes.SandStone, 1000f); }
+            return true;
+        }
+
+        /// <summary>左边是凉快的氧气，右边过了太空服检查站是很热的二氧化碳。</summary>
+        IEnumerator Suits()
+        {
+            const int near = -22, gate = 5, far = 34;
+            var type = Type.GetType("AiDupe.AiDupeController, AiDupe"); var body = AccessTools.Property(type, "Instance").GetValue(null); var driver = d.GetComponent<ChoreDriver>(); var hub = Type.GetType("AiDupe.EventHub, AiDupe");
+            object explorer = AccessTools.Field(type, "explorer").GetValue(body); object trip() => AccessTools.Field(explorer.GetType(), "trip").GetValue(explorer);
+            int spot() { fresh(); int c = (int)AccessTools.Method(explorer.GetType(), "FindSpot").Invoke(explorer, new object[] { home }); return c == Grid.InvalidCell ? 0 : Grid.CellToXY(c).x - Grid.CellToXY(home).x; }
+            void fresh() { AccessTools.Field(explorer.GetType(), "nextTime").SetValue(explorer, 0f); AccessTools.Field(explorer.GetType(), "trips").SetValue(explorer, 0); ((List<int>)AccessTools.Field(explorer.GetType(), "visited").GetValue(explorer)).Clear(); }
+            bool go(bool one = true) { fresh(); Comfort(d, true); AccessTools.Field(explorer.GetType(), "planned").SetValue(explorer, Grid.InvalidCell); bool ok = (bool)AccessTools.Method(explorer.GetType(), "Go").Invoke(explorer, new object[] { true }); if (ok && one) AccessTools.Field(trip().GetType(), "startedAt").SetValue(trip(), GameClock.Instance.GetTime() - 300f); Say("  要去 " + (ok ? Grid.CellToXY((int)AccessTools.Property(trip().GetType(), "Target").GetValue(trip())).x - Grid.CellToXY(home).x : 0));
+                if (!ok) Say($"  没出门：她在 {x()}，穿着 {worn()}，有衣服 {Grid.HasSuit(Grid.OffsetCell(home, gate, 0), d.GetComponent<KPrefabID>().InstanceID)}，正在 {driver.GetCurrentChore()?.choreType.Id}，时间合适 {AccessTools.Method(explorer.GetType(), "SafeTime").Invoke(explorer, null)}，身体舒服 {AccessTools.Method(explorer.GetType(), "FeelsGood").Invoke(explorer, null)}；" + string.Join("，", new[] { 9, 12, 14, 16, 17 }.Select(i => { int c = Grid.OffsetCell(home, i, 0); return $"{i} 格 {nav.GetNavigationCost(c)}/{Grid.Temperature[c] - 273:0} 度/{Grid.IsVisible(c)}/{(int)SafeCellQuery.GetFlags(c, d.GetComponent<MinionBrain>())}/{AccessTools.Method(explorer.GetType(), "IsSafeTrip").Invoke(explorer, new object[] { Grid.PosToCell(d), c, home })}"; })));
+                if (!ok) Say("  路上没穿不能待：" + string.Join("，", Enumerable.Range(-6, 24).Select(i => (i, c: Grid.OffsetCell(home, i, 0))).Where(q => !(bool)AccessTools.Method(explorer.GetType(), "IsHealthy").Invoke(null, new object[] { q.c, PathFinder.PotentialPath.Flags.None, false })).Select(q => $"{q.i}:{Grid.Temperature[q.c] - 273:0}度"))
+                    + "；穿了不能待：" + string.Join("，", Enumerable.Range(-6, 24).Select(i => (i, c: Grid.OffsetCell(home, i, 0))).Where(q => !(bool)AccessTools.Method(explorer.GetType(), "IsHealthy").Invoke(null, new object[] { q.c, PathFinder.PotentialPath.Flags.HasAtmoSuit, false })).Select(q => $"{q.i}:{Grid.Temperature[q.c] - 273:0}度")));
+                return ok; }  // one：只逛一处就回来
+            void rest(int s) => AccessTools.Method(type, "Rest").Invoke(body, new object[] { s });
+            string last() => ((List<Newtonsoft.Json.Linq.JObject>)AccessTools.Field(hub, "Events").GetValue(null)).Where(e => (string)e["type"] == "explored").Select(e => (string)e["text"]).LastOrDefault();
+            void check(string what, bool ok) => Say((ok ? "  成功 " : "FAIL ") + what);
+            IEnumerator until(Func<bool> ok, float max) { for (float a = Now; Now - a < max && !ok();) { Comfort(d, true); yield return null; } }
+            int x() => Grid.CellToXY(Grid.PosToCell(d)).x - Grid.CellToXY(home).x; bool worn() => (nav.flags & PathFinder.PotentialPath.Flags.HasAtmoSuit) != 0;
+            void gas(float kelvin) { for (int i = gate + 1; i <= far; i++) for (int j = -2; j <= 4; j++) { bool open = j >= 0 && j <= 2; SimMessages.ReplaceElement(Grid.OffsetCell(home, i, j), open ? SimHashes.CarbonDioxide : SimHashes.SandStone, CellEventLogger.Instance.DebugTool, open ? 1.5f : 1000f, kelvin < 400f && i < gate + 8 ? 333f : kelvin); } }  // 墙也一样热，不然气体马上就凉了
+            GameObject put(string id, int at) { var def = Assets.GetBuildingDef(id); return def.Build(Grid.OffsetCell(home, at, 0), Orientation.Neutral, null, def.DefaultElements(), 293f, false); }
+            void hide() { for (int i = gate + 13; i <= far + 20; i++) for (int j = -20; j <= 20; j++) { int c = Grid.OffsetCell(home, i, j); if (!Grid.IsValidCell(c)) continue; Grid.Visible[c] = 0; Grid.Revealed[c] = false; } }
+
+            var plan = d.GetComponent<Schedulable>().GetSchedule(); void allDay(int workFor) { int all = plan.GetBlocks().Count, now = plan.GetCurrentBlockIdx(); for (int i = 0; i < all; i++) plan.SetBlockGroup((now + i) % all, i < workFor ? Db.Get().ScheduleGroups.Worktime : Db.Get().ScheduleGroups.Sleep); }
+            allDay(999);
+            if (!Strip(near - 4, far + 4)) yield break;
+            yield return Wait(.5f); for (int i = near; i <= gate; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f); gas(363f); yield return Wait(1f);
+            SpeedControlScreen.Instance.SetSpeed(2); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor);
+            var marker = put("SuitMarker", gate); var locker = put("SuitLocker", gate - 1).GetComponent<SuitLocker>(); locker.ConfigNoSuit(); hide();
+            yield return Wait(1f); Hold = null; d.GetComponent<Brain>().Resume("shot"); yield return Wait(.5f); d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); yield return until(() => nav.GetNavigationCost(home) >= 0 && driver.GetCurrentChore()?.choreType.Id == "IdleChore", 15f); yield return Wait(1f); gas(363f); yield return Wait(.2f); Say($"  她在 {x()}，{nav.CurrentNavType}，正在 {driver.GetCurrentChore()?.choreType.Id}");
+            Say($"  检查站能用 {marker.GetComponent<Operational>().IsOperational}，外面 {Grid.Temperature[Grid.OffsetCell(home, 20, 1)] - 273:0} 度");
+            int n = spot(); check("没有可用的太空服，只去安全的左边：" + n, n < 0);
+
+            var suit = Util.KInstantiate(Assets.GetPrefab("Atmo_Suit"), locker.transform.GetPosition()); suit.SetActive(true); yield return Wait(.3f); suit.GetComponent<SuitTank>().FillTank(); locker.GetComponent<Storage>().Store(suit, true); yield return Wait(1f);
+            hide(); gas(500f); yield return Wait(.2f); n = spot(); check("外面 227 度，有太空服也不去：" + n, n < 0);
+            for (int i = near; i <= -8; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.SandStone, 1000f);  // 堵上左边，后面每次都要去外面
+            gas(363f); yield return Wait(1f); hide(); n = spot(); check("有太空服，想去检查站外面：" + n, n > gate);
+            var hp = d.GetComponent<Health>(); bool dressed = false; int most = 0; float least = 999f; int start = x(); Time.timeScale = 6f; bool left = go(false); check("出门", left); if (!left) yield break;
+            bool late() { allDay(4); bool l = (bool)AccessTools.Method(explorer.GetType(), "IsLate").Invoke(explorer, new object[] { home }); allDay(999); return l; } bool? lateNear = null, lateFar = null;
+            float day() => GameClock.Instance.GetTime(); float from = day(), wrote = -99f; var trace = new List<string>();
+            for (float a = Now; Now - a < 120f && day() - from < 420f && trip() != null;) { if (day() - wrote >= 20f) { wrote = day(); trace.Add($"{day() - from:0}秒:{x()}"); } if (x() is >= 9 and <= 12) lateNear ??= late(); if (x() >= 27) lateFar ??= late(); dressed |= worn(); most = Math.Max(most, x()); least = Math.Min(least, hp.hitPoints); Comfort(d, true); yield return null; } SpeedControlScreen.Instance.SetSpeed(2); Time.timeScale = 3f;
+            Say($"  最远走到 {most}，从 {start} 出发，回到 {x()}，血量最低 {least:0}，一天过了 {GameClock.Instance.GetCurrentCycleAsPercentage() * 100:0} %，正在 {driver.GetCurrentChore()?.choreType.Id}，氧气剩 {suit.GetComponent<SuitTank>().PercentFull():0.00}；{last()}"); Say("  行踪 " + string.Join(" ", trace));
+            check("穿上太空服走到了深处", dressed && most >= gate + 8); check("离睡觉还有 100 秒，走得近时不急，走得远时该回头了", lateNear == false && lateFar == true); check("没有烫伤", least >= hp.maxHitPoints - 1f); check("回来还掉了太空服", !worn() && locker.GetStoredOutfit() != null); check("回到出发的地方", trip() == null && Math.Abs(x() - start) <= 1); check("知道自己穿了太空服", last()?.Contains("太空服") == true);
+
+            suit.GetComponent<SuitTank>().FillTank(); yield return Wait(.5f); gas(363f); yield return Wait(1f); hide(); check("又出门", go()); yield return until(() => worn() && x() >= gate + 3, 20f); int turned = x();
+            var tank = suit.GetComponent<SuitTank>(); tank.storage.ConsumeIgnoringDisease(tank.elementTag, tank.GetTankAmount() - .45f * tank.capacity); most = 0; yield return until(() => { most = Math.Max(most, x()); return trip() == null; }, 30f);
+            check($"氧气不多就往回走：在 {turned} 处，最远 {most}", most <= turned + 3 && !worn() && locker.GetStoredOutfit() != null);
+
+            suit.GetComponent<SuitTank>().FillTank(); yield return Wait(.5f); gas(363f); yield return Wait(1f); hide(); check("再出门", go()); yield return until(() => worn() && x() >= gate + 3, 20f);
+            check("现在在外面，穿着太空服", worn() && x() > gate); rest(300); yield return until(() => !worn(), 20f); check("在外面叫她休息，也会先回来还太空服", trip() == null && !worn() && x() <= gate); rest(0); yield return until(() => locker.GetStoredOutfit() != null, 5f);
+            suit.GetComponent<SuitTank>().FillTank(); yield return Wait(.5f); gas(363f); yield return Wait(1f); hide(); allDay(5); check("快到睡觉时间不出门", !go()); allDay(999); check("最后一次出门", go()); yield return until(() => worn() && x() >= gate + 3, 20f);
+            check("现在在外面，穿着太空服", worn() && x() > gate); allDay(3); turned = x(); most = 0; yield return until(() => { most = Math.Max(most, x()); return trip() == null; }, 20f); check($"外面时快到睡觉时间就往回走：在 {turned} 处，最远 {most}", most <= turned + 3 && !worn() && x() < gate); allDay(999);
+            d.GetComponent<Brain>().Suspend("shot"); driver.StopChore(); Hold = d.gameObject;
+        }
+
         /// <summary>一条走廊通向迷雾，尽头有铜矿和一只哈奇。看她出门、回来、被打断和避开危险。</summary>
         IEnumerator Explore()
         {
@@ -439,16 +510,8 @@ namespace AiDupeShot
             void air(int a, int b, float kelvin) { for (int i = a; i <= b; i++) for (int j = 0; j <= 2; j++) SimMessages.ReplaceElement(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, CellEventLogger.Instance.DebugTool, 1.8f, kelvin); }
             IEnumerator back() { d.transform.SetPosition(Grid.CellToPosCBC(home, Grid.SceneLayer.Move)); nav.SetCurrentNavType(NavType.Floor); hide(); fresh(); yield return until(() => doing() == "IdleChore", 20f); yield return Wait(1.5f); }
 
-            var spots = Enumerable.Range(-9, far + 14).SelectMany(i => Enumerable.Range(-4, 14).Select(j => new CellOffset(i, j))).ToArray(); int w = Grid.WorldIdx[home];
-            var from = d.GetMyWorld().WorldOffset; var size = d.GetMyWorld().WorldSize; int at = Grid.InvalidCell, best = int.MaxValue;
-            for (int cx = from.x + 12; cx < from.x + size.x - far - 8; cx += 3) for (int cy = from.y + 8; cy < from.y + size.y - 12; cy += 2)  // 建筑最少的一块
-            {
-                int c = Grid.XYToCell(cx, cy), bad = 0;
-                foreach (var o in spots) { int q = Grid.OffsetCell(c, o); if (!Grid.IsValidCell(q) || Grid.WorldIdx[q] != w || Grid.Element[q].hardness == 255 || Grid.Foundation[q] || Grid.Objects[q, (int)ObjectLayer.Building] != null || Grid.Objects[q, (int)ObjectLayer.Plants] != null) { bad = 1; break; } }
-                if (bad == 0) { int distance = Grid.GetCellDistance(home, c); if (distance < best) { best = distance; at = c; } }
-            }
-            if (at == Grid.InvalidCell) { Say("FAIL 找不到空地"); yield break; }
-            home = at; foreach (var o in spots) { int q = Grid.OffsetCell(home, o); Grid.Reveal(q); Fill(q, SimHashes.SandStone, 1000f); }
+            Say($"  一天过了 {GameClock.Instance.GetCurrentCycleAsPercentage() * 100:0} %"); var plan = d.GetComponent<Schedulable>().GetSchedule(); for (int i = 0; i < plan.GetBlocks().Count; i++) plan.SetBlockGroup(i, Db.Get().ScheduleGroups.Worktime); // 整天都不睡，免得快到睡觉时间就不出门
+            if (!Strip(-9, far + 4)) yield break;
             yield return Wait(.5f); for (int i = -4; i <= far; i++) for (int j = 0; j <= 2; j++) Fill(Grid.OffsetCell(home, i, j), SimHashes.Oxygen, 1.8f);
             for (int j = 3; j <= 5; j++) Fill(Grid.OffsetCell(home, far - 2, j), SimHashes.Cuprite, 1000f);
             yield return Wait(.5f); var hatch = Util.KInstantiate(Assets.GetPrefab("Hatch"), Grid.CellToPosCBC(Grid.OffsetCell(home, far - 4, 0), Grid.SceneLayer.Creatures)); hatch.SetActive(true);
@@ -464,7 +527,7 @@ namespace AiDupeShot
             check("说得出新发现的铜矿和哈奇", last("explored")?.Contains(Perceived(SimHashes.Cuprite)) == true && last("explored").Contains(STRINGS.UI.StripLinkFormatting(hatch.GetProperName()))); check("刚回来，先不再去", offer() == 0);
 
             yield return back(); var idle = AccessTools.Field(type, "idle").GetValue(body); AccessTools.Field(idle.GetType(), "from").SetValue(idle, GameClock.Instance.GetTime() - 60f); yield return Wait(1.5f); check("闲得不够久，不出门", trip() == null);
-            AccessTools.Field(idle.GetType(), "from").SetValue(idle, GameClock.Instance.GetTime() - 121f); yield return until(() => doing() == "AiDupeExplore" && x() >= 5, 15f); check("闲久了自己出门：" + last("bored"), doing() == "AiDupeExplore" && last("bored") != null);
+            AccessTools.Field(idle.GetType(), "from").SetValue(idle, GameClock.Instance.GetTime() - 121f); yield return until(() => doing() == "AiDupeExplore" && x() >= 5, 15f); Say($"  一天过了 {GameClock.Instance.GetCurrentCycleAsPercentage() * 100:0} %"); check("闲久了自己出门：" + last("bored"), doing() == "AiDupeExplore" && last("bored") != null);
 
             int rock = Grid.OffsetCell(home, 2, 3); DigTool.PlaceDig(rock); yield return until(() => doing() == "Dig", 10f); check("来了活就去干活", doing() == "Dig" && trip() == null); yield return until(() => !Grid.Solid[rock], 30f); check("活干完了", !Grid.Solid[rock]);
 

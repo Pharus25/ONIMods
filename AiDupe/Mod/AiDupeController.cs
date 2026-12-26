@@ -551,9 +551,10 @@ namespace AiDupe
             EventHub.Publish(type, text + label);
         }
 
-        /// <summary>没有事做。换任务的间隙，和闲着时时不时挪到安全的地方也算，不然每挪一次都会重新计时、多思考一次。</summary>
+        /// <summary>没有事做。换任务的间隙，和闲着时时不时挪到安全的地方、去还太空服也算，不然每挪一次都会重新计时、多思考一次。</summary>
         private static bool IsIdle(Chore chore) =>
-            chore == null || chore.choreType == Db.Get().ChoreTypes.Idle || chore.choreType == Db.Get().ChoreTypes.MoveToSafety;
+            chore == null || chore.choreType == Db.Get().ChoreTypes.Idle || chore.choreType == Db.Get().ChoreTypes.MoveToSafety ||
+            chore.choreType == Db.Get().ChoreTypes.ReturnSuitIdle;
 
         private void WatchChore()
         {
