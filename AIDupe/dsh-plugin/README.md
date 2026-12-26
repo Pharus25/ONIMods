@@ -1,8 +1,9 @@
 # dsh-oni-dupe：缺氧小人的大脑
 
-这是 DeepSeek Harness（dsh）插件，让 DeepSeek 成为《缺氧》里一个小人的大脑：他自己决定做什么，会说话、记事和定目标，也能跟你聊天。
+这是 DeepSeek Harness（dsh）插件，让 DeepSeek 成为《缺氧》里一个小人的大脑：她自己决定做什么，会说话、记事和定目标，也能跟你聊天。
 
-**只装这个插件没有效果**，还要安装缺氧模组 AI Dupe。模组目前要自己编译，步骤见 [AIDupe 的安装说明](https://github.com/Pharus25/ONIMods/tree/main/AIDupe#安装)。
+<!-- 待填：模组发布后，把“创意工坊”换成链接 -->
+**只装这个插件没有效果**，还要在创意工坊订阅缺氧模组 AI Dupe。它长什么样、怎么玩，见 [AI Dupe 的介绍](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
 
 ## 安装
 
@@ -17,15 +18,13 @@
    提示 peerDependencies 的 WARN 可以忽略。
 
 2. 重新打开 DeepSeek Harness，玩的时候让它保持打开。
-3. 在游戏的模组列表启用 AI Dupe，开始新殖民地，或者载入旧存档后从打印舱呼叫他。
+3. 在游戏的模组列表启用 AI Dupe，开始新殖民地，或者载入旧存档后从打印舱呼叫她。
 
 ## 会用到什么
 
-- 他思考时会使用你的 DeepSeek API，按你的账号计费。默认每天最多思考 300 次，可以在游戏的模组选项里改。
-- 他的记忆存在 `%USERPROFILE%\.ai-dupe\`，卸载插件不会删掉。
+- 她思考时会使用你的 DeepSeek API，按你的账号计费。默认每天最多思考 300 次，可以在游戏的模组选项里改。
+- 她的记忆存在 `%USERPROFILE%\.ai-dupe\`，卸载插件不会删掉。
 - 小人的会话只有 6 个工具：看周围、选任务、休息、说话、记事和定目标，不能执行命令或读写文件。
-
-玩法、设置和更多说明见 [AIDupe 的完整说明](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
 
 ## 许可
 
