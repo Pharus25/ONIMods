@@ -15,7 +15,7 @@ namespace WaterBoiler
             string id = "WaterBoiler";
             int width = 1;
             int height = 3;
-            string anim = "gas_emptying_station_kanim";
+            string anim = "water_boiler_kanim";
             int hitpoints = 30;
             float construction_time = 60f;
             float[] tier = BUILDINGS.CONSTRUCTION_MASS_KG.TIER2;

@@ -1,6 +1,5 @@
 ﻿using KSerialization;
 using System;
-using System.Reflection;
 using UnityEngine;
 
 [SerializationConfig(MemberSerialization.OptIn)]
@@ -12,6 +11,7 @@ public class Boiler : StateMachineComponent<Boiler.StatesInstance>
     {
         base.OnSpawn();
         base.smi.StartSM();
+        base.smi.RefreshContainerVisual();
         base.Subscribe<Boiler>((int)GameHashes.OnStorageChange, OnStorageChangeDelegate);
     }
 
@@ -36,46 +36,31 @@ public class Boiler : StateMachineComponent<Boiler.StatesInstance>
 
     private ElementConverter[] converters;
 
-    private static readonly FieldInfo SubstanceAnimsField = typeof(Substance).GetField( "anims",BindingFlags.Instance |BindingFlags.Public |BindingFlags.NonPublic);
+    // The bubbles in the "working_loop" animation rise to about a third of the window, so any water at all is shown at least this high.
+    private const float MinVisibleLevel = 0.35f;
 
     public class StatesInstance : GameStateMachine<Boiler.States, Boiler.StatesInstance, Boiler, object>.GameInstance
     {
         public StatesInstance(Boiler smi) : base(smi)
         {
-            this.meter = new MeterController(base.GetComponent<KBatchedAnimController>(), "meter_target", "meter", Meter.Offset.Infront, Grid.SceneLayer.NoLayer, new string[]
+            // The water sits behind the body and shows through the hole of the sight glass, so bubbles and reflections stay on top of it.
+            this.meter = new MeterController(base.GetComponent<KBatchedAnimController>(), "meter_target", "meter", Meter.Offset.Behind, Grid.SceneLayer.NoLayer, new string[]
             {
-                "meter_target",
-                "meter_arrow",
-                "meter_scale"
+                "meter_target"
             });
-            this.meter.meterController.GetComponent<KBatchedAnimTracker>().synchronizeEnabledState = false;
-            this.meter.meterController.enabled = false;
         }
 
         public void RefreshContainerVisual()
         {
             PrimaryElement primaryElement = this.GetFirstPrimaryElement();
-            this.meter.meterController.enabled = primaryElement != null;
             if (primaryElement == null)
             {
+                this.meter.SetPositionPercent(0f);
                 return;
             }
 
-            Element element = primaryElement.Element;
-            KBatchedAnimController controller = base.GetComponent<KBatchedAnimController>();
-            controller.SetSymbolTint(new KAnimHashedString("leak_ceiling"), element.substance.colour);
-            KAnimFile[] anims = SubstanceAnimsField?.GetValue(ElementLoader.FindElementByHash(SimHashes.Oxygen).substance) as KAnimFile[];
-            this.meter.meterController.SwapAnims(anims);
-            this.meter.meterController.Play("empty", KAnim.PlayMode.Paused, 1f, 0f);
-
-            Color32 colour = element.substance.colour;
-            colour.a = byte.MaxValue;
-
-            GameUtil.TintLiquidSymbolOnBuilding("meter_fill", this.meter.meterController, element);
-            GameUtil.TintLiquidSymbolOnBuilding("water1", this.meter.meterController, element);
-            GameUtil.TintLiquidSymbolOnBuilding("substance_tinter", this.meter.meterController, element);
-            this.meter.SetSymbolTint(new KAnimHashedString("substance_tinter_cap"), colour);
-            this.meter.SetPositionPercent(Mathf.Clamp01(this.storage.RemainingCapacity() / this.storage.capacityKg));
+            GameUtil.TintLiquidSymbolOnBuilding("water", this.meter.meterController, primaryElement.Element);
+            this.meter.SetPositionPercent(Mathf.Lerp(MinVisibleLevel, 1f, this.storage.MassStored() / this.storage.capacityKg));
         }
 
         private PrimaryElement GetFirstPrimaryElement()
