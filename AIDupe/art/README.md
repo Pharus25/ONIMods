@@ -222,6 +222,12 @@ python ../test/game.py "column Ladder 0 0 4" "go 爬上去 0 4" "wait 停住 1" 
 
 `preview/gallery.html` 用浏览器打开，可以播放全部动作，“单独设计”里是已经做好的。它不提交，没有就重新生成。
 
+给玩家看的公开版在 [https://pharus25.github.io/ONIMods/](https://pharus25.github.io/ONIMods/)，就是仓库里的 `docs/index.html`，由 GitHub Pages 发布。里面只有单独设计的动作，做了新动作后重新生成并提交：
+
+```powershell
+python gallery.py ../../../docs/index.html --public
+```
+
 ## 版权
 
-原版贴图和动作数据属于 Klei。`test/out/` 和 `preview/gallery.html` 里有原版素材或动作节奏，已经设为不提交，也不要发到网上。
+原版贴图和动作数据属于 Klei。`test/out/` 和 `preview/gallery.html` 里有原版素材或动作节奏，已经设为不提交，也不要发到网上。能公开的只有加了 `--public` 生成的那一份。
