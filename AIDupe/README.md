@@ -29,7 +29,7 @@
 
 ## 安装
 
-1. 在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅“大肥鱼复制人 (DeepSeek Included)”，启动游戏，在模组列表里启用它。
+1. 在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3864308880)订阅“大肥鱼复制人 (DeepSeek Included)”，启动游戏，在模组列表里启用它。
 2. 打开 DeepSeek Harness，在 Settings → Models 填好 DeepSeek API 密钥。
 3. 在 DeepSeek Harness 的插件页按名称安装 `dsh-oni-dupe`，然后完全退出（包括托盘图标），再重新打开。
 
