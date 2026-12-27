@@ -1,6 +1,8 @@
-标题：AI Dupe - 会自己思考的缺氧小人
+标题：大肥鱼复制人 (DeepSeek Included)
 
-[b]给殖民地加一个由 DeepSeek 当大脑的小人。[/b]她自己决定做什么，会说话、记事、定目标，你也可以在游戏里直接跟她聊天。她的样子、动作、表情和太空服都是专门画的。
+[b]缺氧，但不缺大肥鱼。[/b]
+
+给殖民地加一个由 DeepSeek 当大脑的小人，默认叫大肥鱼。她自己决定做什么，会说话、记事、定目标，你也可以在游戏里直接跟她聊天。她的样子、动作、表情和太空服都是专门画的。
 
 [h1]订阅前请先看[/h1]
 [list]
@@ -17,6 +19,7 @@
 [*][b]跟你聊天：[/b]打字跟她说话，她用头顶的气泡回答。可以请她做事，她也可能不愿意。
 [*][b]出门探索：[/b]闲着时会去迷雾边上逛逛，记得在哪里见过什么。
 [*][b]求救：[/b]回不了家时会发通知，等你来救她。
+[*][b]有自己的动作：[/b]1200 多段动作专门为她设计，睡觉、吃饭、跳舞、游泳、穿太空服都有。
 [*][b]记得发生过的事：[/b]记忆跟着存档走，读旧存档时会回到那时候的记忆。
 [/list]
 呼吸、吃饭、睡觉和红色警报仍由游戏处理。
@@ -38,7 +41,7 @@
 [/list]
 
 [h1]设置[/h1]
-在主菜单打开“模组”，点 AI Dupe 的“选项”：
+在主菜单打开“模组”，点“大肥鱼复制人 (DeepSeek Included)”的“选项”：
 [list]
 [*][b]名字：[/b]默认叫大肥鱼，可以改成你喜欢的，最多 12 个字。
 [*][b]气泡大小：[/b]50% 到 200%，默认 75%。看不清她说的话就调大。
@@ -50,7 +53,8 @@
 [b]停用模组后存档还能用吗？[/b] 能载入，她会变成普通小人。
 [b]怎么卸载？[/b] 取消订阅就行。插件的卸载办法见下面的说明页。
 
+这些动作都可以在网页上逐个播放：[url=https://pharus25.github.io/ONIMods/]大肥鱼动作图鉴[/url]
 详细说明和源代码：[url=https://github.com/Pharus25/ONIMods/tree/main/AIDupe]GitHub[/url]
-设置界面使用 PLib（作者 Peter Han，MIT 许可）。
+玩家自制，与 DeepSeek 和 Klei 官方无关。设置界面使用 PLib（作者 Peter Han，MIT 许可）。
 
-[i]English: adds one duplicant whose decisions and speech come from DeepSeek. Requires DeepSeek Harness, its dsh-oni-dupe plugin and your own API key. The mod and her replies are in Chinese.[/i]
+[i]English: Oxygen Not Included. DeepSeek Included. Adds an AI duplicant (AI Dupe) whose decisions and speech come from DeepSeek. Requires DeepSeek Harness, its dsh-oni-dupe plugin and your own API key (not included). Fan-made, not affiliated with DeepSeek or Klei. The mod and her replies are in Chinese.[/i]

@@ -1,6 +1,6 @@
-# AIDupe 开发
+# 大肥鱼复制人：开发
 
-给想自己编译、改代码或发布的人看。只是想玩的话，看 [README](../README.md) 就够了。
+给想自己编译、改代码或发布的人看。只是想玩的话，看 [README](../README.md) 就够了。文件夹、模组编号和日志里仍用原来的名字 `AIDupe`，改了会影响存档和设置。
 
 | 文件夹 | 内容 |
 |---|---|
@@ -61,7 +61,7 @@ Push-Location AIDupe\dsh-plugin; node --test; Pop-Location
 
 ### 插件（npm）
 
-先改大 `dsh-plugin/package.json` 里的 `version`（第一次发布不用改），同一个版本号不能重复发布。没登录过 npm 时先运行 `npm login`，然后：
+先改大 `dsh-plugin/package.json` 里的 `version`，同一个版本号不能重复发布。没登录过 npm 时先运行 `npm login`，然后：
 
 ```powershell
 Push-Location AIDupe\dsh-plugin; npm publish; Pop-Location

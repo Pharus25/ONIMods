@@ -99,7 +99,7 @@ namespace AIDupeShot
             check("默认名字是" + DupeName, DupeName == "大肥鱼");
             var menu = Util.KInstantiateUI(ScreenPrefabs.Instance.modsMenu.gameObject, MainMenu.Instance.transform.parent.gameObject, true); yield return Wait(2f);
             ScreenCapture.CaptureScreenshot($"{cfg[1]}/模组列表.png"); yield return Wait(.5f);
-            var row = menu.GetComponentsInChildren<HierarchyReferences>(true).FirstOrDefault(r => words(r).Contains("AI Dupe"));
+            var row = menu.GetComponentsInChildren<HierarchyReferences>(true).FirstOrDefault(r => words(r).Contains("大肥鱼复制人"));
             Say("  这一行：" + (row == null ? "没找到" : words(row) + "；按钮 " + string.Join("、", row.GetComponentsInChildren<KButton>(true).Select(b => b.name))));
             var open = row?.GetComponentsInChildren<KButton>(true).FirstOrDefault(b => b.name == "ModSettingsButton"); check("模组列表里有“选项”按钮", open != null); if (open == null) yield break;
             var before = new HashSet<KButton>(FindObjectsOfType<KButton>()); var tips = new HashSet<ToolTip>(FindObjectsOfType<ToolTip>()); open.SignalClick(KKeyCode.Mouse0); yield return Wait(1.5f);

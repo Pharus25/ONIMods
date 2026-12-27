@@ -1,4 +1,4 @@
-# AIDupe 玩法细节
+# 大肥鱼复制人：玩法细节
 
 这里是她平时怎么想、怎么做的详细规则。安装和常用设置见 [README](../README.md)。文中的 dsh 就是 DeepSeek Harness。
 

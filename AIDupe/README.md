@@ -1,4 +1,6 @@
-# AI Dupe：会自己思考的缺氧小人
+# 大肥鱼复制人 (DeepSeek Included)
+
+**缺氧，但不缺大肥鱼。**
 
 <p align="center">
   <img src="art/preview/idle.gif" alt="待机" width="200">
@@ -6,7 +8,7 @@
   <img src="art/preview/run.gif" alt="跑步" width="200">
 </p>
 
-给《缺氧》的殖民地加一个由 DeepSeek 当大脑的小人。她自己决定做什么，会说话、记事、定目标，你也可以在游戏里直接跟她聊天。她长什么样、怎么走路、怎么睡觉，都是专门画的。
+给《缺氧》的殖民地加一个由 DeepSeek 当大脑的小人，默认叫大肥鱼。她自己决定做什么，会说话、记事、定目标，你也可以在游戏里直接跟她聊天。她长什么样、怎么走路、怎么睡觉，都是专门画的，可以在[动作图鉴](https://pharus25.github.io/ONIMods/)里逐个播放。
 
 ## 她会做什么
 
@@ -27,7 +29,7 @@
 
 ## 安装
 
-1. 在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅 AI Dupe，启动游戏，在模组列表里启用它。
+1. 在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅“大肥鱼复制人 (DeepSeek Included)”，启动游戏，在模组列表里启用它。
 2. 打开 DeepSeek Harness，在 Settings → Models 填好 DeepSeek API 密钥。
 3. 在 DeepSeek Harness 的插件页按名称安装 `dsh-oni-dupe`，然后完全退出（包括托盘图标），再重新打开。
 
@@ -48,7 +50,7 @@
 
 ## 设置
 
-在游戏主菜单打开“模组”，点 AI Dupe 那一行的“选项”。改完点“好的”就保存，不用重启游戏，对所有存档都有效。
+在游戏主菜单打开“模组”，点“大肥鱼复制人 (DeepSeek Included)”那一行的“选项”。改完点“好的”就保存，不用重启游戏，对所有存档都有效。
 
 | 选项 | 默认 | 说明 |
 |---|---|---|
@@ -92,4 +94,4 @@
 - [开发](docs/development.md)：自己编译、改代码、发布
 - [贴图和动作](art/README.md)：她是怎么画出来的
 
-`dsh-plugin/` 用 [MIT 许可证](dsh-plugin/LICENSE)，不包括缺氧模组和美术。游戏里的设置界面用的是 [PLib](https://github.com/peterhaneve/ONIMods)（作者 Peter Han，MIT 许可）。
+玩家自制，与 DeepSeek 和 Klei 官方无关。`dsh-plugin/` 用 [MIT 许可证](dsh-plugin/LICENSE)，不包括缺氧模组和美术。游戏里的设置界面用的是 [PLib](https://github.com/peterhaneve/ONIMods)（作者 Peter Han，MIT 许可）。

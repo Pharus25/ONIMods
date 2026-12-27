@@ -2,7 +2,7 @@
 
 这是 DeepSeek Harness（dsh）插件，让 DeepSeek 成为《缺氧》里一个小人的大脑：她自己决定做什么，会说话、记事和定目标，也能跟你聊天。
 
-**只装这个插件没有效果**，还要在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅缺氧模组 AI Dupe。它长什么样、怎么玩，见 [AI Dupe 的介绍](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
+**只装这个插件没有效果**，还要在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅缺氧模组**大肥鱼复制人 (DeepSeek Included)**。它长什么样、怎么玩，见[大肥鱼复制人的介绍](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
 
 ## 安装
 
@@ -17,7 +17,7 @@
    提示 peerDependencies 的 WARN 可以忽略。
 
 2. 重新打开 DeepSeek Harness，玩的时候让它保持打开。
-3. 在游戏的模组列表启用 AI Dupe，开始新殖民地，或者载入旧存档后从打印舱呼叫她。
+3. 在游戏的模组列表启用“大肥鱼复制人 (DeepSeek Included)”，开始新殖民地，或者载入旧存档后从打印舱呼叫她。
 
 ## 会用到什么
 
@@ -26,5 +26,7 @@
 - 小人的会话只有 6 个工具：看周围、选任务、休息、说话、记事和定目标，不能执行命令或读写文件。
 
 ## 许可
+
+玩家自制，与 DeepSeek 和 Klei 官方无关。
 
 本插件用 [MIT 许可证](LICENSE)，不包括缺氧模组和美术。

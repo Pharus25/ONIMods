@@ -2,13 +2,13 @@
 
 我做的《缺氧》（Oxygen Not Included）模组。
 
-## [AI Dupe](AIDupe/README.md)
+## [大肥鱼复制人 (DeepSeek Included)](AIDupe/README.md)
 
-<img src="AIDupe/art/preview/walk.gif" alt="AI 小人走路" width="160" align="right">
+<img src="AIDupe/art/preview/walk.gif" alt="大肥鱼走路" width="160" align="right">
 
-由 DeepSeek 当大脑的小人：自己决定做什么，会说话、记事、探索，也能在游戏里跟你聊天。形象和动作都是专门画的。
+缺氧，但不缺大肥鱼。她是由 DeepSeek 当大脑的小人：自己决定做什么，会说话、记事、探索，也能在游戏里跟你聊天。形象和动作都是专门画的。
 
-需要配合 DeepSeek Harness 使用，安装和玩法见 [AI Dupe 的说明](AIDupe/README.md)。
+需要配合 DeepSeek Harness 使用，安装和玩法见[大肥鱼复制人的说明](AIDupe/README.md)。
 
 <br clear="right">
 
