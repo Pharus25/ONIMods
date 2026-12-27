@@ -75,6 +75,5 @@ Push-Location AIDupe\dsh-plugin; npm publish; Pop-Location
 2. 按[上面的步骤](#编译并安装模组)编译安装，`Dev\AIDupe` 文件夹里的就是要上传的内容。
 3. 准备一张工坊封面图，然后上传。
 4. 自己订阅一次，停用 `Dev` 里的那份，确认动作、说话和设置都正常。
-5. 第一次发布后，把 [README](../README.md) 和[插件的 README](../dsh-plugin/README.md) 里标着“待填”的地方换成工坊链接。插件的 README 改过后，要再发布一次 npm 才会更新。
 
 如果改动需要两边一起更新，在工坊的更新说明里提醒玩家也更新插件：工坊的模组会自动更新，插件不一定会。

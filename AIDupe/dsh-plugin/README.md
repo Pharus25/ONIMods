@@ -2,8 +2,7 @@
 
 这是 DeepSeek Harness（dsh）插件，让 DeepSeek 成为《缺氧》里一个小人的大脑：她自己决定做什么，会说话、记事和定目标，也能跟你聊天。
 
-<!-- 待填：模组发布后，把“创意工坊”换成链接 -->
-**只装这个插件没有效果**，还要在创意工坊订阅缺氧模组 AI Dupe。它长什么样、怎么玩，见 [AI Dupe 的介绍](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
+**只装这个插件没有效果**，还要在[创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3863627743)订阅缺氧模组 AI Dupe。它长什么样、怎么玩，见 [AI Dupe 的介绍](https://github.com/Pharus25/ONIMods/tree/main/AIDupe)。
 
 ## 安装
 
