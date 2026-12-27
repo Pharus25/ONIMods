@@ -1,6 +1,6 @@
 标题：大肥鱼复制人 (DeepSeek Included)
 
-本模组由 Pharus 和 Claude（Anthropic 的 AI）一起开发。
+本项目的所有内容均与 Claude 一起开发。
 
 [b]缺氧，但不缺大肥鱼。[/b]
 
