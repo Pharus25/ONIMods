@@ -6,7 +6,7 @@
 
 ## 安装
 
-需要 DeepSeek Harness 桌面版 0.3.x（已用 0.3.0-rc.5 测试）和 DeepSeek API 密钥。
+需要 DeepSeek Harness 桌面版 0.3.x 或 0.4.x（已用 0.3.0-rc.5 和 0.4.0-rc.1 测试）和 DeepSeek API 密钥。
 
 1. 在 DeepSeek Harness 的插件页按名称安装 `dsh-oni-dupe`，或者完全退出 DeepSeek Harness（包括托盘图标）后运行：
 

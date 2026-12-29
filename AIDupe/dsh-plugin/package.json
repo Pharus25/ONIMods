@@ -1,6 +1,6 @@
 {
   "name": "dsh-oni-dupe",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "让 DeepSeek 成为《缺氧》里一个小人的大脑，需要配合模组“大肥鱼复制人 (DeepSeek Included)”使用。",
   "keywords": ["dsh-plugin", "oxygen-not-included"],
   "license": "MIT",
@@ -19,7 +19,7 @@
   },
   "files": ["index.js", "tools.js", "lib", "cordis.patch.yml"],
   "scripts": { "test": "node --test" },
-  "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
-  "peerDependencies": { "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0-0" },
+  "engines": { "dsh": ">=0.3.0-rc.1 <0.5.0-0" },
+  "peerDependencies": { "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.5.0-0" },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }
